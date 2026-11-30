@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useIsFetching, useQueryClient, type Query } from '@tanstack/react-query'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -38,8 +39,9 @@ import {
   useHourlySales,
   useLowStockItems,
   useRecentTransactions,
+  dashboardKeys,
 } from '@/hooks/useDashboard'
-import { useUpcomingPayments } from '@/hooks/useLiabilities'
+import { useUpcomingPayments, liabilityKeys } from '@/hooks/useLiabilities'
 import { formatCurrency, formatDate, formatTime } from '@/lib/utils/formatting'
 import {
   ResponsiveContainer,
@@ -186,7 +188,7 @@ function HourlySalesChart({ data }: { data: { hour: number; sales: number }[] })
 }
 
 export default function DashboardPage() {
-  const { data: stats, isLoading: statsLoading, refetch: refetchStats } = useDashboardStats()
+  const { data: stats, dataUpdatedAt } = useDashboardStats()
   const { data: salesTrend, isLoading: trendLoading } = useSalesTrend(30)
   const { data: topProducts, isLoading: productsLoading } = useTopProducts(7)
   const { data: hourlySales, isLoading: hourlyLoading } = useHourlySales()
@@ -194,7 +196,36 @@ export default function DashboardPage() {
   const { data: recentTxns, isLoading: recentLoading } = useRecentTransactions()
   const { data: upcomingPayments, isLoading: upcomingLoading } = useUpcomingPayments(7)
 
-  const isLoading = statsLoading
+  // Everything on this page: dashboard queries + upcoming liability payments.
+  const qc = useQueryClient()
+  const isDashboardQuery = useCallback((q: Query) => {
+    const [a, b] = q.queryKey as unknown[]
+    return a === dashboardKeys.all[0] || (a === liabilityKeys.all[0] && b === 'upcoming')
+  }, [])
+  const fetching = useIsFetching({ predicate: isDashboardQuery }) > 0
+
+  // Reload every card (not just the stats). Cached numbers stay on screen
+  // while the fresh ones load; the header shows "Updating…" meanwhile.
+  const lastRefresh = useRef(0)
+  const refreshAll = useCallback(() => {
+    lastRefresh.current = Date.now()
+    qc.invalidateQueries({ predicate: isDashboardQuery })
+  }, [qc, isDashboardQuery])
+
+  // Auto-refresh when the page is opened, and when the screen/tab comes back
+  // into view (at most once every 30 seconds).
+  useEffect(() => {
+    refreshAll()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastRefresh.current > 30_000) refreshAll()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
+  }, [refreshAll])
 
   // Sales figures censored by default (screen is visible to walk-in
   // customers) — always resets to hidden on navigation/reload, not
@@ -211,7 +242,17 @@ export default function DashboardPage() {
             Welcome to SYD Construction Supplies
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground mr-1" aria-live="polite">
+            {fetching ? (
+              <span className="flex items-center gap-1.5 text-primary">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Updating…
+              </span>
+            ) : dataUpdatedAt ? (
+              `Updated ${formatTime(new Date(dataUpdatedAt))}`
+            ) : null}
+          </span>
           <Button
             variant="outline"
             size="sm"
@@ -227,10 +268,10 @@ export default function DashboardPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => refetchStats()}
-            disabled={isLoading}
+            onClick={refreshAll}
+            disabled={fetching}
           >
-            {isLoading ? (
+            {fetching ? (
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
             ) : (
               <RefreshCw className="h-4 w-4 mr-2" />
