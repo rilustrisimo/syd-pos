@@ -263,8 +263,36 @@ export interface ProductForecast {
   changePct: number | null
 }
 
+/**
+ * Demand of a product we stopped re-ordering moves to its replacement (same
+ * base unit only): before the replacement's first sale its history is the old
+ * product's; after that both sell side by side, so the quantities add up.
+ */
+export function withReplacements(raw: RawInsights, series: Map<string, ProductSeries>): Map<string, ProductSeries> {
+  const inv = new Map(raw.inventory.map((i) => [i.product_id, i]))
+  const out = new Map(series)
+  for (const i of raw.inventory) {
+    if (i.stock_type !== 'not_reordering' || !i.replacement_id) continue
+    const old = series.get(i.product_id)
+    const rep = inv.get(i.replacement_id)
+    if (!old || !rep || rep.base_uom !== i.base_uom) continue
+    const cur = out.get(rep.product_id)
+    const n = old.qty.length
+    const first = cur ? cur.qty.findIndex((q) => q > 0) : -1
+    const qty = new Array(n).fill(0), outDays = new Array(n).fill(0)
+    for (let k = 0; k < n; k++) {
+      if (first < 0 || k < first) { qty[k] = old.qty[k] + (cur?.qty[k] ?? 0); outDays[k] = first < 0 ? Math.min(old.outDays[k], cur?.outDays[k] ?? 7) : old.outDays[k] }
+      else { qty[k] = cur!.qty[k] + old.qty[k]; outDays[k] = cur!.outDays[k] }
+    }
+    out.set(rep.product_id, { product_id: rep.product_id, weeks: old.weeks, qty, outDays, avgPrice: cur?.avgPrice || old.avgPrice })
+  }
+  return out
+}
+
 export function forecastProducts(raw: RawInsights, season: Seasonality, fx: CalendarEffects): { list: ProductForecast[]; series: Map<string, ProductSeries> } {
   const { series } = productSeries(raw)
+  const dropped = new Set(raw.inventory.filter((i) => i.stock_type === 'not_reordering').map((i) => i.product_id))
+  const fitSeries = withReplacements(raw, series)
   const rainByDay = new Map(raw.weather.filter((w) => w.is_forecast || w.day >= raw.today).map((w) => [w.day, w.rain_mm]))
   const thisWeek = weekStart(raw.today)
   // Seasonal level of the recent 8 weeks (what the smoothed level reflects).
@@ -276,7 +304,9 @@ export function forecastProducts(raw: RawInsights, season: Seasonality, fx: Cale
   })
 
   const list: ProductForecast[] = []
-  for (const s of series.values()) {
+  for (const s of fitSeries.values()) {
+    // Products we stopped re-ordering get no forecast (their demand is in the replacement's).
+    if (dropped.has(s.product_id)) continue
     const y = cleanSeries(s)
     if (!y.length) continue
     const { fit, method, cls } = chooseFit(y)

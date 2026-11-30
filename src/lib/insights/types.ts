@@ -39,6 +39,19 @@ export interface InventoryRow {
   lead_days: number | null; lead_samples: number
   /** Where the delivery time came from: the supplier setting, real PO gaps, or unknown. */
   lead_source: 'supplier' | 'measured' | null
+  /** Merged from insights_product_meta (migration 00117); 'regular' when unavailable. */
+  stock_type?: StockType; stock_reason?: string | null; replacement_id?: string | null
+  stock_type_set?: string | null; last_po?: string | null
+}
+export type StockType = 'regular' | 'special_order' | 'not_reordering'
+export interface ProductMetaRow {
+  product_id: string; stock_type: StockType; reason: string | null; replacement_id: string | null
+  set_at: string | null; last_po: string | null
+}
+/** "Customer asked, not available" requests, last 90 days, grouped by product (or typed name) and reason. */
+export interface RequestRow {
+  product_id: string | null; name: string; reason: 'out_of_stock' | 'not_carried'
+  times: number; qty: number; last_day: string
 }
 export interface LeadTimeRow {
   po_id: string; po_number: string; supplier: string; po_date: string
@@ -93,4 +106,8 @@ export interface RawInsights {
   refreshedAt: string | null
   /** Active loans (Liabilities module): payoff dates, remaining repayments, interest paid. */
   debts: Debts
+  /** Customer requests we could not fill (last 90 days). */
+  requests: RequestRow[]
+  /** False until migration 00117 is run: stock types and requests are then unknown. */
+  stockTypesReady: boolean
 }

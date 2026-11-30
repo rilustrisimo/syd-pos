@@ -9,7 +9,8 @@ export function useInsights(params: { from: string; to: string; branch: string |
     queryFn: async () => {
       const q = new URLSearchParams({ from: params.from, to: params.to })
       if (params.branch) q.set('branch', params.branch)
-      const res = await fetch(`/api/insights?${q}`)
+      // no-store: after relabelling a product, Recalculate must not get the browser-cached response.
+      const res = await fetch(`/api/insights?${q}`, { cache: 'no-store' })
       const j = await res.json()
       if (!res.ok) throw new Error(j.error || 'Failed to load insights')
       return j

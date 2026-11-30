@@ -6,7 +6,7 @@
 // else real gaps between PO date and receiving, else 2 days. Also flags dead
 // stock and overstock.
 
-import type { InventoryRow, RawInsights } from './types'
+import type { InventoryRow, RawInsights, StockType } from './types'
 import type { ProductForecast, ProductSeries } from './forecast'
 import type { ProductStat } from './products'
 import { daysBetween } from './dates'
@@ -17,6 +17,12 @@ const REVIEW_DAYS = 7
 export const DEFAULT_LEAD_DAYS = 2
 
 export type StockStatus = 'order_now' | 'order_soon' | 'ok' | 'overstock' | 'dead' | 'no_demand'
+  /** Bought only when a customer asks: never "out of stock". */
+  | 'special_order'
+  /** Dropped on purpose, nothing left. */
+  | 'not_reordering'
+  /** Dropped on purpose, stock still on the shelf: sell it down. */
+  | 'clearance'
 
 export interface ReorderRow {
   product_id: string; code: string; name: string; category: string; uom: string; abc: string | null
@@ -26,6 +32,9 @@ export interface ReorderRow {
   daysOfCover: number | null; stockoutDays90: number; lostSales90: number
   lastSale: string | null; daysSinceSale: number | null
   status: StockStatus
+  stockType: StockType; stockReason: string | null; replacementId: string | null
+  /** Logged "customer asked, not available" requests for this product, last 90 days. */
+  requests90: number; requestedQty90: number
 }
 
 export function reorderPlan(
@@ -33,6 +42,12 @@ export function reorderPlan(
 ): ReorderRow[] {
   const fc = new Map(forecasts.map((f) => [f.product_id, f]))
   const abc = new Map(stats.map((s) => [s.product_id, s.abc]))
+  const asked = new Map<string, { times: number; qty: number }>()
+  for (const r of raw.requests) {
+    if (!r.product_id) continue
+    const x = asked.get(r.product_id) ?? { times: 0, qty: 0 }
+    x.times += r.times; x.qty += r.qty; asked.set(r.product_id, x)
+  }
 
   return raw.inventory.filter((i) => i.is_active || i.qty_on_hand > 0).map((i: InventoryRow) => {
     const f = fc.get(i.product_id)
@@ -47,19 +62,25 @@ export function reorderPlan(
     const reorderPoint = dailyDemand * leadDays + safetyStock
     const orderUpTo = dailyDemand * (leadDays + REVIEW_DAYS) + z * sigmaDaily * Math.sqrt(leadDays + REVIEW_DAYS)
     const onHand = i.qty_on_hand
-    const suggestQty = onHand <= reorderPoint && dailyDemand > 0 ? Math.ceil(Math.max(0, orderUpTo - onHand)) : 0
+    const stockType: StockType = i.stock_type ?? 'regular'
+    const regular = stockType === 'regular'
+    // Only regular items are kept on the shelf, so only they get an order suggestion.
+    const suggestQty = regular && onHand <= reorderPoint && dailyDemand > 0 ? Math.ceil(Math.max(0, orderUpTo - onHand)) : 0
 
     // Stockout days and lost sales over the last ~13 weeks.
     const out90 = s ? s.outDays.slice(-13).reduce((a, b) => a + b, 0) : 0
     const inStockDays = 91 - out90
     const sold90 = s ? s.qty.slice(-13).reduce((a, b) => a + b, 0) : 0
     const rateInStock = inStockDays > 0 ? sold90 / inStockDays : 0
-    const lostSales90 = out90 * rateInStock * (s?.avgPrice ?? 0)
+    // Special orders and dropped products are not "out of stock": no lost sales.
+    const lostSales90 = regular ? out90 * rateInStock * (s?.avgPrice ?? 0) : 0
 
     const daysSinceSale = i.last_sale ? daysBetween(i.last_sale, raw.today) : null
     const daysOfCover = dailyDemand > 0 ? onHand / dailyDemand : null
     let status: StockStatus
-    if (onHand > 0 && (daysSinceSale == null || daysSinceSale > 90)) status = 'dead'
+    if (stockType === 'special_order') status = 'special_order'
+    else if (stockType === 'not_reordering') status = onHand > 0 ? 'clearance' : 'not_reordering'
+    else if (onHand > 0 && (daysSinceSale == null || daysSinceSale > 90)) status = 'dead'
     else if (dailyDemand <= 0) status = onHand > 0 ? 'overstock' : 'no_demand'
     else if (onHand <= reorderPoint) status = 'order_now'
     else if (onHand <= orderUpTo) status = 'order_soon'
@@ -71,7 +92,9 @@ export function reorderPlan(
       onHand, investorQty: i.investor_qty, stockValue: i.stock_value,
       dailyDemand, leadDays, leadSource, safetyStock, reorderPoint, orderUpTo,
       suggestQty, suggestValue: suggestQty * i.unit_cost,
-      daysOfCover, stockoutDays90: out90, lostSales90, lastSale: i.last_sale, daysSinceSale, status,
+      daysOfCover, stockoutDays90: regular ? out90 : 0, lostSales90, lastSale: i.last_sale, daysSinceSale, status,
+      stockType, stockReason: i.stock_reason ?? null, replacementId: i.replacement_id ?? null,
+      requests90: asked.get(i.product_id)?.times ?? 0, requestedQty90: asked.get(i.product_id)?.qty ?? 0,
     }
   })
 }

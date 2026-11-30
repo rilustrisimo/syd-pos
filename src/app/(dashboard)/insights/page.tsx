@@ -4,7 +4,7 @@
 // and margin analysis, customers & credit, inventory health, forecasts with
 // reorder plan, alerts, the weekly AI brief, a PDF report and an AI export.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Download, FileText, Loader2, ShieldAlert, Bot } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/lib/stores/auth'
@@ -50,6 +50,11 @@ export default function InsightsPage() {
   const [custom, setCustom] = useState(() => rangeFor('last30', today))
   const [branch, setBranch] = useState<string | null>(null)
   const [tab, setTab] = useState('overview')
+  // Links like /insights?tab=inventory (from alerts) open that tab.
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get('tab')
+    if (t) setTab(t)
+  }, [])
   const [exporting, setExporting] = useState(false)
   const range = useMemo(() => (preset === 'custom' ? custom : rangeFor(preset, today)), [preset, custom, today])
   const { data: b, isLoading, error, isFetching } = useInsights({ ...range, branch }, isAdmin)

@@ -53,6 +53,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { StockTypeCard } from '@/components/products/stock-type-card'
 
 interface ProductDetailPageProps {
   params: Promise<{ id: string }>
@@ -521,6 +522,8 @@ export default function ProductDetailPage({ params }: ProductDetailPageProps) {
           </CardContent>
         </Card>
       </div>
+
+      <StockTypeCard productId={id} />
 
       {/* Sales History */}
       <Card>

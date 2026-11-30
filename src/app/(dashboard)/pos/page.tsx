@@ -97,6 +97,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import dynamic from 'next/dynamic'
+import { RequestLogDialog, type RequestTarget } from '@/components/pos/request-log-dialog'
 import type { MapSuggestResult } from '@/components/pos/delivery-map-picker'
 
 const DeliveryMapPicker = dynamic(
@@ -122,6 +123,8 @@ const paymentMethods = [
 
 export default function POSPage() {
   const [productSearch, setProductSearch] = useState('')
+  // "Customer asked, not available" log (out-of-stock product or not carried).
+  const [requestTarget, setRequestTarget] = useState<RequestTarget | null>(null)
   const [customerSearch, setCustomerSearch] = useState('')
   // Censored by default — this card sits at the top of the screen the
   // cashier faces the customer across, resets to hidden on every visit.
@@ -498,7 +501,9 @@ export default function POSPage() {
   const handleAddProduct = useCallback(async (product: any) => {
     // Prevent adding out of stock items
     if (product.available_stock <= 0) {
-      toast.error(`${product.name} is out of stock`)
+      toast.error(`${product.name} is out of stock`, {
+        action: { label: 'Log request', onClick: () => setRequestTarget({ productId: product.id, name: product.name, uom: product.selling_uom_abbreviation || product.uom_abbreviation }) },
+      })
       return
     }
 
@@ -1280,10 +1285,13 @@ export default function POSPage() {
                         key={product.id}
                         className={`transition-colors ${
                           isOutOfStock
-                            ? 'opacity-60 cursor-not-allowed'
+                            ? 'opacity-60 cursor-pointer hover:opacity-80'
                             : 'cursor-pointer hover:bg-accent'
                         }`}
-                        onClick={() => !isOutOfStock && handleAddProduct(product)}
+                        title={isOutOfStock ? 'Out of stock: tap to log that a customer asked for it' : undefined}
+                        onClick={() => isOutOfStock
+                          ? setRequestTarget({ productId: product.id, name: product.name, uom: product.selling_uom_abbreviation || product.uom_abbreviation })
+                          : handleAddProduct(product)}
                       >
                         <CardContent className="p-3">
                           <div className="flex gap-3">
@@ -1337,6 +1345,14 @@ export default function POSPage() {
                   {searchedProducts?.length === 0 && (
                     <div className="col-span-full text-center py-8 text-muted-foreground">
                       No products found matching "{productSearch}"
+                    </div>
+                  )}
+                  {searchedProducts && (
+                    <div className="col-span-full flex justify-center">
+                      <Button variant="ghost" size="sm" className="text-xs text-muted-foreground"
+                        onClick={() => setRequestTarget({ productId: null, name: productSearch })}>
+                        <PackageX className="h-3.5 w-3.5 mr-1" />Customer asked for something we don&apos;t have
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -2430,6 +2446,8 @@ export default function POSPage() {
         </DialogContent>
       </Dialog>
 
+      <RequestLogDialog target={requestTarget} onClose={() => setRequestTarget(null)}
+        branchId={branchId || null} customerId={(customer as any)?.id ?? null} userId={user?.id ?? null} />
     </div>
   )
 }

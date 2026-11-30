@@ -5,7 +5,7 @@
 // (insights_data), so the cost stays flat as years of data accumulate.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Debts, RawInsights, SeriesRow } from './types'
+import type { Debts, InventoryRow, ProductMetaRow, RawInsights, RequestRow, SeriesRow } from './types'
 import { loadWeather } from './weather'
 import { ALL_HISTORY } from './dates'
 
@@ -60,14 +60,18 @@ export async function loadRawInsights(
   // Top up the rollups first (cheap; a no-op when fresh or when another refresh is running).
   await rpc(db, 'insights_refresh', { p_force: false })
 
-  const [branchesRes, bulk, weather, debtsRaw] = await Promise.all([
+  const [branchesRes, bulk, weather, debtsRaw, metaRaw] = await Promise.all([
     (db as any).from('branches').select('id, name').eq('is_active', true).order('name'),
     rpc<any>(db, 'insights_data', { p_hist_from: ALL_HISTORY, p_to: today, p_range_from: from, p_range_to: to, p_branch: branch }),
     loadWeather(db, today).catch((e) => { console.warn('[insights] weather unavailable:', e?.message); return [] }),
     // Loans (migration 00116). Missing function → no loans, rather than failing the page.
     rpc<any>(db, 'insights_debts', { p_to: today }).catch((e) => { console.warn('[insights] loans unavailable:', e?.message); return null }),
+    // Stock types + customer requests (migration 00117). Missing → everything treated as regular.
+    rpc<any>(db, 'insights_product_meta', { p_to: today }).catch((e) => { console.warn('[insights] stock types unavailable:', e?.message); return null }),
   ])
   if (branchesRes.error) throw new Error(`branches: ${branchesRes.error.message}`)
+
+  const inventory = mergeMeta(normalise<InventoryRow>(bulk.inventory), (metaRaw?.meta ?? []) as ProductMetaRow[])
 
   return {
     from, to, today, branchId: branch,
@@ -82,7 +86,7 @@ export async function loadRawInsights(
     customers: normalise(bulk.customers),
     customerMonths: (bulk.customer_months ?? []).flatMap((c: { customer_id: string; months: string[] }) =>
       c.months.map((m) => ({ customer_id: c.customer_id, month: `${m}-01`, revenue: 0, orders: 1 }))),
-    inventory: normalise(bulk.inventory),
+    inventory,
     leadTimes: normalise(bulk.lead_times),
     basketPairs: normalise(bulk.pairs),
     adjustments: normalise(bulk.adjustments),
@@ -103,5 +107,20 @@ export async function loadRawInsights(
       schedule: normalise(debtsRaw?.schedule),
       paid: normalise(debtsRaw?.paid),
     } as Debts,
+    requests: normalise<RequestRow>(metaRaw?.requests),
+    stockTypesReady: metaRaw != null,
   }
+}
+
+function mergeMeta(inv: InventoryRow[], meta: ProductMetaRow[]): InventoryRow[] {
+  const by = new Map(meta.map((m) => [m.product_id, m]))
+  for (const i of inv) {
+    const m = by.get(i.product_id)
+    i.stock_type = m?.stock_type ?? 'regular'
+    i.stock_reason = m?.reason ?? null
+    i.replacement_id = m?.replacement_id ?? null
+    i.stock_type_set = m?.set_at ?? null
+    i.last_po = m?.last_po ?? null
+  }
+  return inv
 }

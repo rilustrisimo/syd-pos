@@ -134,7 +134,9 @@ export function buildMarkdown(b: InsightsBundle, opts: { compact?: boolean; stor
 
   const inv = b.inventory
   out.push(`## Inventory`)
-  out.push(`- Estimated sales lost to stockouts (90d): ${peso(inv.lostSales90)}. Dead stock: ${inv.dead.buckets.map((x) => `${x.days}+ days ${peso(x.value)} (${x.items} items)`).join('; ')}.`)
+  out.push(`- Stock types: ${inv.stockTypes.special} products are special orders (bought only when a customer asks) and ${inv.stockTypes.dropped} are not reordered on purpose; both are excluded from stockouts, lost sales and the order plan. ${inv.review.items.length} products still need a label confirmed by the owner, so lost sales may still include some special/dropped items.`)
+  out.push(`- Customer requests we could not fill (logged in Sale Entry, 90d): ${inv.requests.total} (${inv.requests.outOfStock} out of stock, ${inv.requests.notCarried} not carried).`)
+  out.push(`- Estimated sales lost to stockouts (90d, regular stock only): ${peso(inv.lostSales90)}. Dead stock: ${inv.dead.buckets.map((x) => `${x.days}+ days ${peso(x.value)} (${x.items} items)`).join('; ')}.`)
   out.push(`- Stock adjustments by reason (at cost), whole history: damage/theft/expired ${peso(inv.shrinkage.totalLosses)}; stocktake count differences ${peso(inv.shrinkage.totalCount)}; data-entry corrections/other ${peso(inv.shrinkage.totalCorrections)} (corrections are not real losses).`)
   out.push(`- By month (damage+theft / stocktake / corrections): ${inv.shrinkage.months.map((m) => `${m.month} ${peso(m.losses)} / ${peso(m.count)} / ${peso(m.corrections)}`).join('; ') || 'none'}.\n`)
   out.push(`### Needs ordering now`)
@@ -145,6 +147,18 @@ export function buildMarkdown(b: InsightsBundle, opts: { compact?: boolean; stor
   out.push(table(['Product', 'Days out', 'Lost sales'], inv.stockoutProducts.slice(0, opts.compact ? 8 : 25).map((r) => [r.name, r.stockoutDays90, peso(r.lostSales90)])))
   out.push(`### Dead stock (no sale 90+ days)`)
   out.push(table(['Product', 'On hand', 'Value', 'Days since last sale'], inv.dead.list.slice(0, opts.compact ? 8 : 40).map((r) => [r.name, `${n1(r.onHand)} ${r.uom}`, peso(r.stockValue), r.daysSinceSale ?? 'never'])))
+  if (inv.requests.list.length) {
+    out.push(`### Customer asked, not available (90d)`)
+    out.push(table(['Item', 'Out of stock', 'Not carried', 'Qty asked', 'Last asked'], inv.requests.list.slice(0, lim).map((r) => [r.name, r.outOfStock, r.notCarried, n1(r.qty), r.lastDay])))
+  }
+  if (inv.clearance.length) {
+    out.push(`### Clearance (not reordering, still in stock)`)
+    out.push(table(['Product', 'On hand', 'Value', 'Reason'], inv.clearance.slice(0, lim).map((r) => [r.name, `${n1(r.onHand)} ${r.uom}`, peso(r.stockValue), r.stockReason ?? ''])))
+  }
+  if (inv.review.items.length) {
+    out.push(`### Labels pending owner review (suggestions, not confirmed)`)
+    out.push(table(['Product', 'Now', 'Suggested', 'Why'], inv.review.items.slice(0, lim).map((r) => [r.name, r.current, r.suggest, r.why])))
+  }
   out.push(`### Overstock (120+ days of supply)`)
   out.push(table(['Product', 'On hand', 'Days of supply', 'Value'], inv.overstock.slice(0, opts.compact ? 8 : 25).map((r) => [r.name, `${n1(r.onHand)} ${r.uom}`, n1(r.daysOfCover), peso(r.stockValue)])))
   out.push(`### Suppliers`)
@@ -227,7 +241,7 @@ export function buildCsvs(b: InsightsBundle, raw: RawInsights): Record<string, s
     'products_abcxyz.csv': csv(b.products.all.map((p) => ({ product: p.name, code: p.code, category: p.category, abc: p.abc, xyz: p.xyz, cv: p.cv, qty: p.qty, unit: p.uom, revenue: p.revenue, cogs: p.cogs, gross_profit: p.profit, margin_pct: p.marginPct, revenue_share_pct: p.sharePct, orders: p.orders, below_cost_lines: p.belowCostLines, below_cost_loss: p.belowCostLoss, discounts: p.discounts }))),
     'customers_rfm.csv': csv(b.customers.list.map((c) => ({ customer: c.name, type: c.customer_type, phone: c.phone, segment: c.segment, r: c.r, f: c.f, m: c.m, first_purchase: c.first_date, last_purchase: c.last_date, days_since: c.recencyDays, usual_gap_days: c.cadenceDays, overdue_ratio: c.overdueRatio, purchase_days: c.buy_days, revenue: c.revenue, profit: c.profit, revenue_last_90d: c.rev_90, revenue_prev_90d: c.rev_prev_90, trend_pct: c.trendPct, owes: c.open_ar, oldest_unpaid_days: c.arAgeDays, credit_limit: c.credit_limit, over_limit: c.overLimit }))),
     'ar_open.csv': csv(b.customers.list.filter((c) => c.open_ar > 0.009).map((c) => ({ customer: c.name, phone: c.phone, owes: c.open_ar, oldest_unpaid: c.oldest_unpaid, age_days: c.arAgeDays, credit_limit: c.credit_limit, over_limit: c.overLimit }))),
-    'inventory_snapshot.csv': csv(b.inventory.reorder.map((r) => ({ product: r.name, code: r.code, category: r.category, unit: r.uom, abc: r.abc, on_hand: r.onHand, investor_qty: r.investorQty, stock_value: r.stockValue, daily_demand: r.dailyDemand, days_of_cover: r.daysOfCover, lead_days: r.leadDays, safety_stock: r.safetyStock, reorder_point: r.reorderPoint, order_up_to: r.orderUpTo, suggest_qty: r.suggestQty, suggest_value: r.suggestValue, stockout_days_90: r.stockoutDays90, lost_sales_90: r.lostSales90, last_sale: r.lastSale, status: r.status }))),
+    'inventory_snapshot.csv': csv(b.inventory.reorder.map((r) => ({ product: r.name, code: r.code, category: r.category, unit: r.uom, abc: r.abc, on_hand: r.onHand, investor_qty: r.investorQty, stock_value: r.stockValue, daily_demand: r.dailyDemand, days_of_cover: r.daysOfCover, lead_days: r.leadDays, safety_stock: r.safetyStock, reorder_point: r.reorderPoint, order_up_to: r.orderUpTo, suggest_qty: r.suggestQty, suggest_value: r.suggestValue, stockout_days_90: r.stockoutDays90, lost_sales_90: r.lostSales90, last_sale: r.lastSale, status: r.status, stock_type: r.stockType, stock_type_reason: r.stockReason ?? '', requests_90: r.requests90 }))),
     'forecast_product_4w.csv': csv(b.forecast.products.flatMap((p) => p.weeks.map((w) => ({ product: p.name, category: p.category, unit: p.uom, pattern: p.cls, week_start: w.week, forecast_qty: w.qty, low_80: w.lo, high_80: w.hi })))),
     'forecast_category_3m.csv': csv(b.forecast.categories.flatMap((c) => c.months.map((m) => ({ category: c.category, month: m.month, forecast_revenue: m.revenue, low_80: m.lo, high_80: m.hi, avg_last_3_months: c.last3Avg })))),
     'forecast_total_12m.csv': csv(b.forecast.total12.map((m) => ({ month: m.month, forecast_revenue: m.revenue, low_80: m.lo, high_80: m.hi, expected_gross_profit: m.profit, actual_to_date: m.actualToDate, season_index: m.seasonIndex }))),

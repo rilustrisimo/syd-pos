@@ -23,8 +23,23 @@ export function buildAlerts(input: {
   rain: { day: string; rain_mm: number; heavy: boolean }[]
   deadValue: number; apDue30: number; cashIn30: number
   loanOverdue?: number; tightMonth?: { month: string; cashLeft: number } | null
+  reviewCount?: number; requestsNotCarried?: { name: string; times: number }[]
 }): InsightAlert[] {
   const out: InsightAlert[] = []
+
+  // Stock types to confirm (special orders / dropped products skew stockouts and the order plan).
+  if (input.reviewCount) out.push({
+    key: 'stock:review', level: 'info', area: 'stock',
+    title: `${input.reviewCount} product${input.reviewCount > 1 ? 's' : ''} to label`,
+    message: 'Some look like special orders or products we stopped ordering. Confirm them in Insights → Inventory → Please review so stockouts and the order plan stay accurate.',
+    href: '/insights?tab=inventory',
+  })
+  for (const r of (input.requestsNotCarried ?? []).slice(0, 3)) out.push({
+    key: `ask:${r.name.toLowerCase()}`, level: 'info', area: 'stock',
+    title: `Customers asked for “${r.name}” ${r.times} times`,
+    message: 'We don’t carry it. Consider stocking it or listing it as a special order.',
+    href: '/insights?tab=inventory',
+  })
 
   // Stock: order now (A/B items first).
   const orderNow = input.reorder.filter((r) => r.status === 'order_now' && r.dailyDemand > 0)

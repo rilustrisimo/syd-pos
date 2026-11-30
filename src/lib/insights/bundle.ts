@@ -9,6 +9,7 @@ import { arAging, cohorts, customerInsights, quotationConversion, segmentSummary
 import { backtest, calendarEffects, forecastMonthly, forecastProducts, rainOutlook, seasonality } from './forecast'
 import { deadStock, reorderPlan, shrinkage, supplierPerformance } from './reorder'
 import { buildAlerts } from './alerts'
+import { requestSummary, reviewSuggestions } from './review'
 import { holidaysFor } from './holidays'
 import { debtSummary } from './debts'
 
@@ -61,6 +62,8 @@ export function buildBundle(raw: RawInsights) {
   const reorder = reorderPlan(raw, productFc, series, stats)
   const dead = deadStock(reorder)
   const lostSales90 = reorder.reduce((a, r) => a + r.lostSales90, 0)
+  const review = reviewSuggestions(raw, reorder, series)
+  const requests = requestSummary(raw, reorder)
 
   // Weekly revenue view (actual last 8 weeks + forecast next 4 from products).
   const thisWeek = weekStart(today)
@@ -82,6 +85,7 @@ export function buildBundle(raw: RawInsights) {
     rain, deadValue: dead.buckets[1].value, apDue30: cash.apDue30,
     cashIn30: (last90.grossProfit / 90) * 30,
     loanOverdue: debts.totals.overdue,
+    reviewCount: review.items.length, requestsNotCarried: review.notCarried,
     tightMonth: debts.projection.slice(0, 6).reduce<{ month: string; cashLeft: number } | null>((a, m) => (!a || m.cashLeft < a.cashLeft ? { month: m.month, cashLeft: m.cashLeft } : a), null),
   })
 
@@ -149,6 +153,14 @@ export function buildBundle(raw: RawInsights) {
       reorder,
       dead,
       lostSales90,
+      stockTypes: {
+        ready: raw.stockTypesReady,
+        special: reorder.filter((r) => r.stockType === 'special_order').length,
+        dropped: reorder.filter((r) => r.stockType === 'not_reordering').length,
+      },
+      review,
+      requests,
+      clearance: reorder.filter((r) => r.status === 'clearance').sort((a, b) => b.stockValue - a.stockValue).slice(0, 40),
       stockoutProducts: reorder.filter((r) => r.stockoutDays90 > 0).sort((a, b) => b.lostSales90 - a.lostSales90).slice(0, 25),
       overstock: reorder.filter((r) => r.status === 'overstock').sort((a, b) => b.stockValue - a.stockValue).slice(0, 25),
       suppliers: supplierPerformance(raw),
