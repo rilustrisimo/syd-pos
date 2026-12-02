@@ -18,7 +18,10 @@ export interface StoryPick {
   kind?: ReelKind
 }
 
-const CAST_FOR: Record<string, CastId> = { business_farm: 'ramon', contractor: 'joy', family_build: 'ben', general: 'ben' }
+// Each audience has one or two regular characters; stories alternate between them.
+const CAST_OPTIONS: Record<string, CastId[]> = { business_farm: ['ramon'], contractor: ['joy', 'mario'], family_build: ['ben', 'nena'], general: ['ben', 'nena'] }
+let castTurn = Math.floor(Math.random() * 2)
+const castFor = (audience: string): CastId => { const o = CAST_OPTIONS[audience] ?? ['ben']; return o[castTurn++ % o.length] }
 
 /** Problem ids used by ideas/posts in the last `days` (from "Story: … · problem <id>." notes). */
 export async function loadRecentProblemIds(supabase: SupabaseClient, days = 45): Promise<string[]> {
@@ -49,18 +52,18 @@ export function pickStories(n: number, opts: { note?: string; recent?: string[];
     if (matching.length === 0) picks.push({ problem: null, customTopic: note, cast: 'ben' })
     for (const { p } of matching) {
       if (picks.length >= n) break
-      picks.push({ problem: p, cast: CAST_FOR[p.audience] }); used.add(p.id)
+      picks.push({ problem: p, cast: castFor(p.audience) }); used.add(p.id)
     }
   }
   // Fill the rest at random, preferring audiences (and so characters) not used yet.
   for (const p of shuffle(pool)) {
     if (picks.length >= n) break
     if (used.has(p.id)) continue
-    const cast = CAST_FOR[p.audience]
-    if (picks.some((k) => k.cast === cast) && pool.some((q) => !used.has(q.id) && !picks.some((k) => k.cast === CAST_FOR[q.audience]))) continue
+    const cast = castFor(p.audience)
+    if (picks.some((k) => k.cast === cast) && pool.some((q) => !used.has(q.id) && !picks.some((k) => (CAST_OPTIONS[q.audience] ?? ['ben']).includes(k.cast)))) continue
     picks.push({ problem: p, cast }); used.add(p.id)
   }
-  for (const p of shuffle(pool)) { if (picks.length >= n) break; if (!used.has(p.id)) { picks.push({ problem: p, cast: CAST_FOR[p.audience] }); used.add(p.id) } }
+  for (const p of shuffle(pool)) { if (picks.length >= n) break; if (!used.has(p.id)) { picks.push({ problem: p, cast: castFor(p.audience) }); used.add(p.id) } }
   return picks.slice(0, n)
 }
 

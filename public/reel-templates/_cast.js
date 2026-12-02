@@ -38,10 +38,12 @@
     joy: '<path class="d f-hat" d="M104 46 Q104 2 150 2 Q196 2 196 46 Z"/><path class="d" d="M94 46 L206 46"/><path class="d" d="M150 4 L150 22"/>',
     ben: '<path class="d f-hat" d="M108 44 Q110 6 150 6 Q188 6 192 40 Z"/><path class="d" d="M188 40 L232 46"/>',
     lyn: '<path class="d f-hat" d="M108 44 Q110 6 150 6 Q188 6 192 40 Z"/><path class="d" d="M188 40 L232 46"/><text x="150" y="34" text-anchor="middle" class="fig-logo">SYD</text>',
+    nena: '<path class="d f-hat" d="M110 66 Q108 28 150 28 Q192 28 190 66 Q170 44 150 46 Q130 44 110 66 Z"/><circle class="d f-hat" cx="150" cy="22" r="16"/>',
+    mario: '<path class="d f-hat" d="M108 52 Q110 20 150 20 Q190 20 192 52 Z"/><path class="d" d="M106 52 L194 52"/><path class="d f-hat" d="M118 52 L112 98 L128 96 L132 54"/>',
   }
 
   // Hat colours (styles can override with --hat-fill, e.g. none for line-only looks).
-  const HAT_COLORS = { ramon: '#E9C46A', joy: '#F4A261', ben: '#3A86FF', lyn: '#E63946' }
+  const HAT_COLORS = { ramon: '#E9C46A', joy: '#F4A261', ben: '#3A86FF', lyn: '#E63946', nena: '#3B2A1A', mario: '#F1F3F5' }
 
   const MARKS = {
     worried: '<path class="d mark" d="M222 70 Q232 86 222 96 Q212 86 222 70 Z"/><path class="d mark" d="M244 98 Q252 110 244 118 Q236 110 244 98 Z"/>',

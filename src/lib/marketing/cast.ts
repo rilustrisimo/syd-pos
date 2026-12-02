@@ -3,7 +3,7 @@
 // in every reel style (public/reel-templates/_cast.js uses the same ids).
 // Names are easy to change here — the AI prompts read them from this list.
 
-export type CastId = 'ramon' | 'joy' | 'ben' | 'lyn'
+export type CastId = 'ramon' | 'joy' | 'ben' | 'lyn' | 'nena' | 'mario'
 
 export interface CastMember {
   id: CastId
@@ -21,6 +21,8 @@ export const CAST: CastMember[] = [
   { id: 'ben', name: 'Kuya Ben', role: 'homeowner building or repairing his family house', look: 'cap', stories: 'roof leaks, small repairs, first house, budget, DIY fixes' },
   // Id stays 'lyn' (saved storyboards/ideas use it); shown and written as Boss J.
   { id: 'lyn', name: 'Boss J', role: 'SYD Construction Supplies staff', look: 'SYD cap', stories: 'gives the right fix, quotes, delivery, product tips' },
+  { id: 'nena', name: 'Aling Nena', role: 'homeowner and mother who runs a sari-sari store; plans the family budget', look: 'hair bun and apron', stories: 'kitchen and bathroom repairs, tiles, paint, plumbing, renovating on a budget, store extensions' },
+  { id: 'mario', name: 'Mang Mario', role: 'mason and carpenter (karpintero) with years on local sites', look: 'towel on the head', stories: 'masonry and carpentry tips, mixing mortar, tools, workmanship, doing it right the first time' },
 ]
 
 export const CAST_IDS = CAST.map((c) => c.id)

@@ -10,6 +10,7 @@ export type ReelStyle =
   | 'flat-poster' | 'pop-comic' | 'chalk-doodle' | 'golden-neon' | 'line-diagram' | 'whiteboard'
   | 'stick-figure' | 'sketchnote' | 'minimal-counter' | 'limited-animation' | 'silent-film'
   | 'paper-cutout' | 'shadow-puppet' | 'woodcut' | 'pixel-art' | 'pixel-grunge' | 'puppet-theatre' | 'cardboard-diorama'
+  | 'toon-3d' | 'clay-3d' | 'golden-3d'
 
 export const REEL_STYLES: Record<ReelStyle, { label: string; description: string }> = {
   'flat-poster': { label: 'Flat Poster', description: 'Bold flat shapes and hazard tape. Promos and product pushes.' },
@@ -31,6 +32,10 @@ export const REEL_STYLES: Record<ReelStyle, { label: string; description: string
   'pixel-grunge': { label: 'Dark Pixel Grunge', description: 'Dark pixels, scanlines and glitchy text. Bold night posts.' },
   'puppet-theatre': { label: 'Puppet Theatre', description: 'Curtains, a stage and puppets popping up. Story time.' },
   'cardboard-diorama': { label: 'Cardboard Diorama', description: 'Layered cardboard scenery with parallax. Handmade stories.' },
+  // 3D styles (public/reel-templates/_toon3d.js skins): real 3D sets, a moving camera, labelled props.
+  'toon-3d': { label: 'Toon 3D', description: 'Cel-shaded 3D world with ink outlines and a moving camera. Stories and explainers.' },
+  'clay-3d': { label: 'Clay 3D', description: 'Soft pastel claymation look, no outlines. Friendly tips and family stories.' },
+  'golden-3d': { label: 'Golden Hour 3D', description: 'Warm sunset light, long shadows, cinematic bars. History and big moments.' },
 }
 
 export const isReelStyle = (s: unknown): s is ReelStyle => typeof s === 'string' && s in REEL_STYLES
