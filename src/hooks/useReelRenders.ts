@@ -1,7 +1,7 @@
 'use client'
 
 // Animated reels: storyboard generation, render requests, and job polling.
-// Rendering itself runs on GitHub Actions (see .github/workflows/render-reel.yml).
+// Rendering runs on the local worker (reel-renderer/worker.mjs) when online, else GitHub Actions.
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getClient } from '@/lib/supabase/client'

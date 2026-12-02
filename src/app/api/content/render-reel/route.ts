@@ -1,10 +1,12 @@
 /**
  * POST /api/content/render-reel  { suggestion_id, style, storyboard, narration_seconds? }
  *
- * Queues an animated reel render: saves the storyboard, inserts a
- * reel_render_jobs row with the exact template data (window.REEL), and starts
- * the GitHub Actions workflow (.github/workflows/render-reel.yml) that renders
- * it and attaches the MP4 to the post. The dialog then polls the job row.
+ * Queues an animated reel render: saves the storyboard and inserts a
+ * reel_render_jobs row with the exact template data (window.REEL). If a local
+ * render worker (reel-renderer/worker.mjs, migration 00118) checked in within
+ * the last minute, it picks the job up; otherwise this starts the GitHub
+ * Actions workflow (.github/workflows/render-reel.yml). Either one renders it
+ * and attaches the MP4 to the post. The dialog then polls the job row.
  *
  * Needs GITHUB_REEL_TOKEN (fine-grained token, Actions: read & write on the
  * repo) and GITHUB_REEL_REPO ("owner/repo") on the server.
@@ -13,6 +15,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireMarketingStaff } from '@/lib/marketing/staff-auth'
+import { dispatchGithubRender, localWorkerOnline } from '@/lib/marketing/reel-dispatch'
 import { buildReelData, formatPhoneForReel, isReelStyle, sanitizeStoryboard, MAX_SCENES } from '@/lib/marketing/reel-styles'
 
 /** Keeps GitHub Actions inside the free 2,000 min/month (~2 min per render). */
@@ -81,37 +84,15 @@ export async function POST(request: Request) {
     }).select('*').single()
     if (jobErr) return NextResponse.json({ error: jobErr.message }, { status: 500 })
 
-    // Start the renderer.
-    const token = process.env.GITHUB_REEL_TOKEN
-    const repo = process.env.GITHUB_REEL_REPO
-    let dispatchError: string | null = null
-    if (!token || !repo) {
-      dispatchError = 'Animated reels are not set up yet (GITHUB_REEL_TOKEN / GITHUB_REEL_REPO missing on the server).'
-    } else {
-      const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/render-reel.yml/dispatches`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ ref: 'main', inputs: { job_id: job.id } }),
-      })
-      if (!res.ok) {
-        const detail = (await res.text()).slice(0, 200)
-        console.error('[render-reel] GitHub dispatch failed', res.status, detail)
-        dispatchError = res.status === 401 || res.status === 403
-          ? 'GitHub refused the render request — the token may be expired or missing Actions permission.'
-          : `Could not start the renderer (GitHub HTTP ${res.status}).`
-      }
-    }
+    // Start the renderer: the local worker when it's online, else GitHub.
+    const worker = await localWorkerOnline(db)
+    const dispatchError = worker ? null : await dispatchGithubRender(job.id)
     if (dispatchError) {
       await db.from('reel_render_jobs').update({ status: 'failed', error: dispatchError, finished_at: new Date().toISOString() }).eq('id', job.id)
       return NextResponse.json({ error: dispatchError, job: { ...job, status: 'failed', error: dispatchError } }, { status: 502 })
     }
 
-    return NextResponse.json({ job })
+    return NextResponse.json({ job, worker })
   } catch (err: any) {
     console.error('[render-reel]', err)
     return NextResponse.json({ error: err?.message || 'Failed to start the render' }, { status: 500 })

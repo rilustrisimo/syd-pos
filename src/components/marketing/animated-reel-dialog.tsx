@@ -318,7 +318,13 @@ export function AnimatedReelDialog({
                       {{ queued: 'Queued', rendering: 'Rendering', done: 'Done', failed: 'Failed' }[job.status]}
                     </Badge>
                   </div>
-                  {busy && <p className="text-xs text-muted-foreground">Usually 1–3 minutes. The video is attached to this post when it&apos;s done.</p>}
+                  {busy && (
+                    <p className="text-xs text-muted-foreground">
+                      {job.github_run_url?.startsWith('local:') ? `Rendering on ${job.github_run_url.slice(6)}. ` : ''}
+                      Usually 1–3 minutes. The video is attached to this post when it&apos;s done.
+                    </p>
+                  )}
+                  {job.status === 'queued' && <GithubFallback jobId={job.id} createdAt={job.created_at} />}
                   {job.status === 'failed' && <p className="text-xs text-destructive">{job.error}</p>}
                   {job.status === 'done' && job.output_media?.storage_key && (
                     <>
@@ -328,7 +334,7 @@ export function AnimatedReelDialog({
                       </a>
                     </>
                   )}
-                  {job.github_run_url && (
+                  {job.github_run_url && !job.github_run_url.startsWith('local:') && (
                     <a href={job.github_run_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center text-xs text-muted-foreground hover:underline ml-3">
                       Render log <ExternalLink className="ml-1 h-3 w-3" />
                     </a>
@@ -340,5 +346,36 @@ export function AnimatedReelDialog({
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** A job still queued after 90 s (the computer worker is asleep or off): offer GitHub instead. */
+function GithubFallback({ jobId, createdAt }: { jobId: string; createdAt: string }) {
+  const [now, setNow] = useState(() => Date.now())
+  const [sending, setSending] = useState(false)
+  const [sent, setSent] = useState(false)
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(t) }, [])
+  if (sent || now - new Date(createdAt).getTime() < 90_000) return null
+  const send = async () => {
+    setSending(true)
+    try {
+      const res = await fetch('/api/content/render-reel/github', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job_id: jobId }) })
+      const j = await res.json()
+      if (!res.ok) throw new Error(j.error || 'Failed')
+      setSent(true)
+      toast.success('Sent to GitHub — it starts in about a minute.')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed')
+    } finally {
+      setSending(false)
+    }
+  }
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
+      <span>Still waiting — the computer renderer may be asleep.</span>
+      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={send} disabled={sending}>
+        {sending && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}Render on GitHub instead
+      </Button>
+    </div>
   )
 }

@@ -2,9 +2,10 @@
   "name": "syd-reel-renderer",
   "private": true,
   "type": "module",
-  "description": "Renders animated reels (public/reel-templates) to MP4. Run by .github/workflows/render-reel.yml.",
+  "description": "Renders animated reels (public/reel-templates) to MP4. Run by .github/workflows/render-reel.yml or locally by worker.mjs.",
   "scripts": {
-    "render": "node render.mjs"
+    "render": "node render.mjs",
+    "worker": "node --env-file=.env worker.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.95.3",

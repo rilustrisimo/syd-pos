@@ -5,6 +5,7 @@
 //
 //   node render.mjs --local <reel.json> <narration.(wav|mp3)> <out.mp4>
 //   node render.mjs <job_id>        ← GitHub Actions (.github/workflows/render-reel.yml)
+//   node worker.mjs                 ← local worker on the owner's computer (see worker.mjs)
 //
 // Job mode reads reel_render_jobs with the Supabase service-role key, uploads
 // the MP4 to R2, creates the content_media row and attaches it to the post.
@@ -15,7 +16,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const TEMPLATES = path.resolve(HERE, '../public/reel-templates')
@@ -76,8 +77,10 @@ export async function renderReel({ reel, audioPath, outPath, onProgress = () => 
   return { bytes: fs.statSync(outPath).size }
 }
 
-// ── Job mode (GitHub Actions) ───────────────────────────────────────────────
-async function runJob(jobId) {
+// ── Job mode (GitHub Actions or the local worker) ───────────────────────────
+// The job is claimed with a conditional update (queued → rendering), so when
+// both the local worker and GitHub see the same job only one renders it.
+export async function runJob(jobId, { runner = process.env.GITHUB_RUN_URL || null, claimed = false } = {}) {
   const { createClient } = await import('@supabase/supabase-js')
   const { AwsClient } = await import('aws4fetch')
   const need = (k) => { const v = process.env[k]; if (!v) throw new Error(`Missing env ${k}`); return v }
@@ -88,7 +91,12 @@ async function runJob(jobId) {
   if (job.status === 'done') { console.log('Job already done'); return }
 
   const update = (fields) => supabase.from('reel_render_jobs').update(fields).eq('id', jobId)
-  await update({ status: 'rendering', started_at: new Date().toISOString(), error: null, github_run_url: process.env.GITHUB_RUN_URL || null })
+  if (!claimed) {
+    const { data: got } = await supabase.from('reel_render_jobs')
+      .update({ status: 'rendering', started_at: new Date().toISOString(), error: null, github_run_url: runner })
+      .eq('id', jobId).eq('status', 'queued').select('id')
+    if (!got?.length) { console.log(`Job is ${job.status} — another renderer has it`); return }
+  }
 
   try {
     const publicBase = need('R2_PUBLIC_URL').replace(/\/$/, '')
@@ -137,8 +145,11 @@ async function runJob(jobId) {
 }
 
 // ── CLI ─────────────────────────────────────────────────────────────────────
-const [, , first, ...rest] = process.argv
-if (first === '--local') {
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+const [, , first, ...rest] = isMain ? process.argv : []
+if (!isMain) {
+  // imported by worker.mjs
+} else if (first === '--local') {
   const [reelJson, audioPath, outPath] = rest
   const reel = JSON.parse(fs.readFileSync(reelJson, 'utf8'))
   const t0 = Date.now()
