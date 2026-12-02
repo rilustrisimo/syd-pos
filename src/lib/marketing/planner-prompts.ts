@@ -9,6 +9,7 @@ import type { ContentAudience } from '@/hooks/useContentIdeas'
 import { CAST_IDS, castBrief } from '@/lib/marketing/cast'
 import { problemsForPrompt } from '@/lib/marketing/problem-bank'
 import { storyPickLine, type StoryPick } from '@/lib/marketing/story-picks'
+import { TOPIC_BANK } from '@/lib/marketing/topic-bank'
 import { NARRATION_LANGUAGE_RULES, type NarrationLanguage } from '@/lib/marketing/narration-language'
 
 /** What keeps stories varied: problems used lately, the owner's note, and pre-picked problems. */
@@ -33,7 +34,19 @@ function storyContext(story: StoryOptions = {}): string {
     story.recent?.length ? `RECENTLY USED problems — do NOT use these again: ${story.recent.join(', ')}.` : '',
     note ? `OWNER'S NOTE / TOPIC: "${note}". Story posts must be about this: use the matching PROBLEM BANK problem, or write a NEW realistic local problem about it (give it a short new slug as problem_id).` : '',
     'Variety: never use the same problem twice in one plan, and you may write a NEW common local problem (new short slug as problem_id) whenever it fits the products or the season better than the bank.',
+    '',
+    topicContext(story.recent),
   ].filter(Boolean).join('\n')
+}
+
+/** Educational / history / did-you-know reels: the topic bank, with the only facts each may state. */
+function topicContext(recent: string[] = []): string {
+  const skip = new Set(recent)
+  const topics = TOPIC_BANK.filter((t) => !skip.has(t.id))
+  return [
+    'TOPIC BANK for creative styles "explainer" (educational), "history" and "did_you_know" (informative / myth vs fact). Present them with a cast member as host (set character), set problem_id to the topic id, and state ONLY the facts given — never invent dates, names, numbers or history:',
+    ...topics.map((t) => `- [${t.id}] (${t.kind}, ${t.audience}, host ${t.host}) ${t.title}. Facts: ${t.facts}`),
+  ].join('\n')
 }
 
 /** Language for everything written in the plan: captions, scripts, voiceovers, on-screen text. */
@@ -151,15 +164,15 @@ export function storyReelDates(dates: string[], n: number): string[] {
  * a real cast member and one of `storyDates`, with exactly that many items —
  * so Gemini can't skip them. "posts" covers the other dates.
  */
-export function planSchema(storyDates: string[], otherDates: string[]) {
+export function planSchema(storyDates: string[], otherDates: string[], styles: string[] = ['story']) {
   if (storyDates.length === 0) return PLAN_SCHEMA
   const storyReels = storyDates.length
   const story = structuredClone(PLAN_SCHEMA.properties.posts.items) as any
   story.properties.date = { type: 'STRING', enum: storyDates, description: 'One of the story reel dates, each used once.' }
   story.properties.format = { type: 'STRING', enum: ['reel'] }
-  story.properties.creative_style = { type: 'STRING', enum: ['story'] }
+  story.properties.creative_style = { type: 'STRING', enum: styles }
   story.properties.character = { type: 'STRING', enum: [...CAST_IDS], description: 'The cast member the story is about.' }
-  story.properties.problem_id = { type: 'STRING', description: 'The PROBLEM BANK id in [brackets] this story is built on.' }
+  story.properties.problem_id = { type: 'STRING', description: 'The PROBLEM BANK or TOPIC BANK id in [brackets] this reel is built on.' }
   const rest = otherDates.length
   const properties: Record<string, unknown> = {
     story_reels: { type: 'ARRAY', items: story, minItems: storyReels, maxItems: storyReels },
@@ -176,6 +189,7 @@ export function planPrompt(digest: string, dates: string[], note?: string, langu
   const week = dates.length > 1
   const forced = storyDates.length
   const otherDates = dates.filter((d) => !storyDates.includes(d))
+  const onlyStories = !story.picks?.some((p) => p.kind && p.kind !== 'problem_fix')
   return [
     'PERFORMANCE DATA AND CONTEXT:',
     digest,
@@ -184,12 +198,14 @@ export function planPrompt(digest: string, dates: string[], note?: string, langu
     '',
     languageRule(language),
     forced > 0 && story.picks?.length
-      ? `Use these problems and characters for the story reels (already chosen so stories stay varied):\n${story.picks.slice(0, forced).map((p, i) => storyPickLine(p, `Story reel on ${storyDates[i]}`)).join('\n')}`
+      ? `Use these ${onlyStories ? 'problems and characters for the story reels' : 'topics, styles and hosts for the required reels'} (already chosen so reels stay varied):\n${story.picks.slice(0, forced).map((p, i) => storyPickLine(p, `Reel on ${storyDates[i]}`)).join('\n')}`
       : '',
-    forced > 0
+    forced > 0 && !onlyStories
+      ? `REQUIRED REELS: put exactly ${forced} post${forced > 1 ? 's' : ''} in "story_reels" (format reel), each built exactly as its line above says — its creative_style, host (character) and problem_id. Problem → fix reels ("story") go setup → problem → wrong fix → right fix → result → call to action; explainer, history and did_you_know reels follow their own beats and state only the given FACTS. The voice_script narrates it and the shot_list and stickers follow the same beats.${week ? ` Reel dates: ${storyDates.join(', ')} (one each). "posts" has exactly one post for each of: ${otherDates.join(', ')} — every date gets exactly one post across both lists; those posts use character "none" and an empty problem_id unless they are a story, explainer, history or did_you_know post.` : ''}`
+      : forced > 0
       ? `STORY REELS (required): put exactly ${forced} post${forced > 1 ? 's' : ''} in "story_reels" — reels in creative_style "story": a recurring cast member hits a real problem from the PROBLEM BANK, tries the wrong fix, then fixes it with SYD products (from PRODUCT SIGNALS when one fits) and shows the result. The voice_script narrates that mini story (setup → problem → wrong fix → right fix → result → call to action) and the shot_list and stickers follow the same beats.${forced > 1 ? ' Each story uses a DIFFERENT cast member (or Boss J from SYD as the helper) and a DIFFERENT problem, for different audiences.' : ''}${week ? ` Story reel dates: ${storyDates.join(', ')} (one story each). "posts" has exactly one post for each of: ${otherDates.join(', ')} — every date gets exactly one post across both lists; the non-story posts use character "none" and an empty problem_id.` : ''}`
       : week
-      ? 'Stories: make about 1 in 3 posts creative_style "story" — a recurring cast member with a problem from the PROBLEM BANK, the wrong fix, then the right fix with SYD products. Use different characters and problems; set character and problem_id for them (character "none" and empty problem_id for the rest).'
+      ? 'Stories: make about 1 in 3 posts creative_style "story" — a recurring cast member with a problem from the PROBLEM BANK, the wrong fix, then the right fix with SYD products. Use different characters and problems; set character and problem_id for them (character "none" and empty problem_id for the rest). Include an educational, history or did-you-know post from the TOPIC BANK when the week has room.'
       : 'If a story fits today, use creative_style "story" with a cast member and a PROBLEM BANK problem; otherwise character "none".',
     week
       ? `Plan one organic post for each of these dates: ${dates.join(', ')}. Balance the week: about 2-3 reels, 2 carousels, 2-3 single images; rotate audiences (contractor, business_farm, family_build) with at most 1 general post; no two posts on the same topic or hook. Creative styles: use at least 4 different styles across the week, no style more than twice, and never the same style on two consecutive days.`

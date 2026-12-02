@@ -1,8 +1,9 @@
 /**
- * POST /api/marketing/plan  { mode: 'today' | 'week', note?, language?, story_reels? }
+ * POST /api/marketing/plan  { mode: 'today' | 'week', note?, language?, story_reels?, reel_type? }
  *
- * story_reels (0–3) forces that many problem → fix story reels into the plan
- * (for "today", any value > 0 makes today's post a story reel).
+ * story_reels (0–3) forces that many reels into the plan (for "today", any
+ * value > 0 makes today's post one). reel_type picks what they are:
+ * problem_fix (default), educational, historical, informative, or mix.
  *
  * Gemini (free tier) plans today's post or the next 7 days, from the
  * imported insights digest (what worked, best times, what's already
@@ -19,7 +20,8 @@ import { loadProductDigest } from '@/lib/marketing/product-signals'
 import { geminiJson, GeminiError } from '@/lib/marketing/gemini'
 import { PLANNER_SYSTEM, MAX_STORY_REELS, planSchema, planPrompt, storyReelDates, type PlannedPost } from '@/lib/marketing/planner-prompts'
 import { parseNarrationLanguage } from '@/lib/marketing/narration-language'
-import { loadRecentProblemIds, pickStories } from '@/lib/marketing/story-picks'
+import { loadRecentProblemIds, pickReels } from '@/lib/marketing/story-picks'
+import { isReelKindChoice, REEL_KINDS } from '@/lib/marketing/topic-bank'
 
 // Gemini fallback (lib/marketing/gemini.ts) may try several models within 55 s.
 export const maxDuration = 60
@@ -30,7 +32,8 @@ export async function POST(request: Request) {
     const auth = await requireMarketingStaff(supabase as any)
     if (auth.error) return auth.error
 
-    const { mode = 'today', note, language: rawLanguage, story_reels: rawStories } = await request.json() as { mode?: 'today' | 'week'; note?: string; language?: string; story_reels?: number }
+    const { mode = 'today', note, language: rawLanguage, story_reels: rawStories, reel_type: rawType } = await request.json() as { mode?: 'today' | 'week'; note?: string; language?: string; story_reels?: number; reel_type?: string }
+    const reelType = isReelKindChoice(rawType) ? rawType : 'problem_fix'
     const language = parseNarrationLanguage(rawLanguage)
     const [data, productDigest, recent] = await Promise.all([loadInsights(supabase as any), loadProductDigest(supabase as any), loadRecentProblemIds(supabase as any)])
     const best = bestTimesFrom(data)
@@ -44,26 +47,30 @@ export async function POST(request: Request) {
     const otherDates = dates.filter((d) => !storyDates.includes(d))
     // Problems + characters chosen up front: skips recent ones, follows the note.
     const cleanNote = note?.trim().slice(0, 300) || undefined
-    const picks = pickStories(storyReels, { note: cleanNote, recent })
+    const picks = pickReels(storyReels, reelType, { note: cleanNote, recent })
+    const styles: string[] = [...new Set(picks.map((p) => REEL_KINDS[p.kind ?? 'problem_fix'].style))]
 
     const plan = await geminiJson<{ posts?: PlannedPost[]; story_reels?: PlannedPost[] }>({
       feature: 'plan',
       system: PLANNER_SYSTEM,
       prompt: planPrompt(digest, dates, cleanNote, language, storyDates, { recent, note: cleanNote, picks }),
-      schema: planSchema(storyDates, otherDates),
+      schema: planSchema(storyDates, otherDates, styles.length ? styles : ['story']),
       maxOutputTokens: mode === 'week' ? 9000 : 2500,
     })
 
     // Story reels are their own list (so the schema can require them); merge
     // them back in date order. The schema already pins format/style; this
     // just guards against a model that ignores it.
-    const stories = (plan.story_reels ?? []).slice(0, storyReels).map((p) => ({ ...p, format: 'reel' as const, creative_style: 'story' as const }))
+    const stories = (plan.story_reels ?? []).slice(0, storyReels).map((p, i) => ({
+      ...p, format: 'reel' as const,
+      creative_style: styles.includes(p.creative_style) ? p.creative_style : REEL_KINDS[picks[i]?.kind ?? 'problem_fix'].style,
+    }))
     const posts = fixDates([...stories, ...(plan.posts ?? [])].slice(0, dates.length), dates, best.topSlots)
     const missing = storyReels - stories.length
     return NextResponse.json({
       posts,
       confidence: best.confidence,
-      ...(missing > 0 ? { notice: `Gemini returned ${stories.length} of the ${storyReels} story reels asked for — plan again for more.` } : {}),
+      ...(missing > 0 ? { notice: `Gemini returned ${stories.length} of the ${storyReels} required reels asked for — plan again for more.` } : {}),
     })
   } catch (err: any) {
     console.error('[marketing/plan]', err)

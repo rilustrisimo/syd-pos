@@ -31,6 +31,19 @@ hook → problem → solution → cta. A wrong or failed fix (the cheap patch th
 breaks again) is still a "problem" scene; "solution" starts when the right
 fix with SYD materials appears.
 
+Other reel types (see CREATIVE STYLE):
+- Explainer (educational): hook (the question) → one "proof" scene per step
+  or fact, with the number or key word as the headline (e.g. "12.5 BLOCKS",
+  "1 : 2 : 4") → solution or product (how SYD helps) → cta.
+- History: hook → "proof" scenes for the past (headline = the year, name or
+  place the narrator says) → solution (what we build with today) → cta.
+- Did you know / myth vs fact: hook (the surprising fact, or "MYTH" as the
+  stamp) → problem (the myth or the risk) → proof (the fact explained; "FACT"
+  as the stamp) → solution/product (the takeaway) → cta.
+For these, the character is the HOST explaining (point, think, thumbs_up);
+keep the same host through the reel. Never add dates, names or numbers the
+narrator doesn't say.
+
 Characters: pick the cast member who fits the story (keep the SAME character
 through a story; Boss J (id "lyn") can appear in the solution as the helpful SYD staff).
 Choose a pose and mood that act out the sentence (worried/think in the

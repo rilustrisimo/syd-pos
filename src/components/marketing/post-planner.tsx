@@ -15,6 +15,7 @@ import { CreativeStyleBadge } from '@/components/marketing/creative-style-badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { NarrationLanguage } from '@/lib/marketing/narration-language'
 import { CAST, isCastId } from '@/lib/marketing/cast'
+import { REEL_KINDS, type ReelKindChoice } from '@/lib/marketing/topic-bank'
 
 /**
  * The "social media manager" panel on the Feed: Gemini plans today's post
@@ -28,13 +29,15 @@ export function PostPlanner() {
   const [language, setLanguage] = useState<NarrationLanguage>('taglish')
   // "auto" lets the planner decide; a number forces that many problem → fix story reels.
   const [storyReels, setStoryReels] = useState('auto')
+  // What the forced reels are: problem → fix stories, educational, historical, did-you-know, or a mix.
+  const [reelType, setReelType] = useState<ReelKindChoice>('problem_fix')
   const [posts, setPosts] = useState<PlannedPost[]>([])
   const [picked, setPicked] = useState<Set<number>>(new Set())
   const [confidence, setConfidence] = useState<string | null>(null)
 
   function run(mode: 'today' | 'week') {
     plan.mutate(
-      { mode, note: note.trim() || undefined, language, story_reels: storyReels === 'auto' ? 0 : Number(storyReels) },
+      { mode, note: note.trim() || undefined, language, story_reels: storyReels === 'auto' ? 0 : Number(storyReels), reel_type: reelType },
       {
         onSuccess: (res) => {
           if (res.notice) toast.warning(res.notice)
@@ -92,12 +95,23 @@ export function PostPlanner() {
           <Select value={storyReels} onValueChange={setStoryReels} disabled={plan.isPending}>
             <SelectTrigger className="w-44 text-sm" aria-label="Story reels"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="auto">Story reels: auto</SelectItem>
-              <SelectItem value="1">1 story reel</SelectItem>
-              <SelectItem value="2">2 story reels (week)</SelectItem>
-              <SelectItem value="3">3 story reels (week)</SelectItem>
+              <SelectItem value="auto">Animated reels: auto</SelectItem>
+              <SelectItem value="1">1 animated reel</SelectItem>
+              <SelectItem value="2">2 animated reels (week)</SelectItem>
+              <SelectItem value="3">3 animated reels (week)</SelectItem>
             </SelectContent>
           </Select>
+          {storyReels !== 'auto' && (
+            <Select value={reelType} onValueChange={(v) => setReelType(v as ReelKindChoice)} disabled={plan.isPending}>
+              <SelectTrigger className="w-40 text-sm" aria-label="Reel type"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {(Object.keys(REEL_KINDS) as (keyof typeof REEL_KINDS)[]).map((k) => (
+                  <SelectItem key={k} value={k}>{REEL_KINDS[k].label}</SelectItem>
+                ))}
+                <SelectItem value="mix">Mix of types</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
           <Button onClick={() => run('week')} disabled={plan.isPending} className="gap-1.5">
             <CalendarDays className="w-4 h-4" /> {plan.isPending ? 'Planning…' : 'Plan this week'}
           </Button>
@@ -149,7 +163,7 @@ function PlannedPostCard({ post, picked, onToggle }: { post: PlannedPost; picked
             <CreativeStyleBadge style={post.creative_style} />
             {post.character && isCastId(post.character) && (
               <Badge variant="outline" className="bg-violet-50 text-violet-700 border-violet-200">
-                Story: {CAST.find((c) => c.id === post.character)?.name}{post.problem_id ? ` · ${post.problem_id}` : ''}
+                {post.creative_style === 'story' ? 'Story' : 'Host'}: {CAST.find((c) => c.id === post.character)?.name}{post.problem_id ? ` · ${post.problem_id}` : ''}
               </Badge>
             )}
           </div>

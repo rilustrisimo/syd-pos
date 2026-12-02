@@ -6,12 +6,16 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { inSeason, problemScore, type Problem } from '@/lib/marketing/problem-bank'
 import { CAST, type CastId } from '@/lib/marketing/cast'
+import { MIX_ORDER, pickTopic, REEL_KINDS, topicKindRule, type ReelKind, type ReelKindChoice, type Topic } from '@/lib/marketing/topic-bank'
 
 export interface StoryPick {
   problem: Problem | null
   /** Set when no bank problem fits the owner's note: Gemini writes a new one about this. */
   customTopic?: string
   cast: CastId
+  /** Educational / historical / informative reels: the topic instead of a problem. */
+  topic?: Topic
+  kind?: ReelKind
 }
 
 const CAST_FOR: Record<string, CastId> = { business_farm: 'ramon', contractor: 'joy', family_build: 'ben', general: 'ben' }
@@ -60,9 +64,36 @@ export function pickStories(n: number, opts: { note?: string; recent?: string[];
   return picks.slice(0, n)
 }
 
+/**
+ * Picks for n required reels of a type. "problem_fix" is the classic story;
+ * the topic kinds come from the topic bank; "mix" rotates through the types
+ * (starting at a random one so a week doesn't always open the same way).
+ */
+export function pickReels(n: number, choice: ReelKindChoice, opts: { note?: string; recent?: string[]; month?: number } = {}): StoryPick[] {
+  if (n <= 0) return []
+  const offset = Math.floor(Math.random() * MIX_ORDER.length)
+  const kinds: ReelKind[] = Array.from({ length: n }, (_, i) => choice === 'mix' ? MIX_ORDER[(i + offset) % MIX_ORDER.length] : choice)
+  const stories = pickStories(kinds.filter((k) => k === 'problem_fix').length, opts)
+  const recent = new Set(opts.recent ?? [])
+  const used = new Set<string>()
+  return kinds.map((kind): StoryPick => {
+    if (kind === 'problem_fix') return { ...stories.shift()!, kind }
+    const topic = pickTopic(kind, { recent, used, note: opts.note })
+    if (!topic) return { problem: null, customTopic: opts.note || REEL_KINDS[kind].label, cast: 'lyn', kind }
+    used.add(topic.id)
+    return { problem: null, topic, cast: topic.host, kind }
+  })
+}
+
 /** One prompt line per pick. */
 export function storyPickLine(pick: StoryPick, label: string): string {
   const name = CAST.find((c) => c.id === pick.cast)?.name ?? pick.cast
+  if (pick.kind && pick.kind !== 'problem_fix') {
+    const style = REEL_KINDS[pick.kind].style
+    if (!pick.topic) return `${label}: creative_style "${style}", host ${name} — ${topicKindRule(pick.kind)}, about "${pick.customTopic}". Use only well-known, verifiable facts; no exact dates or figures you are not sure of. Set problem_id to a short new slug.`
+    const t = pick.topic
+    return `${label}: creative_style "${style}", host ${name} — ${topicKindRule(pick.kind)}. Topic [${t.id}] ${t.title}. FACTS (state only these; no other dates, names or numbers): ${t.facts} Products: ${t.product_keywords.join(', ')}. Set problem_id to "${t.id}".`
+  }
   if (!pick.problem) {
     return `${label}: ${name} — a NEW realistic local problem about "${pick.customTopic}" (not in the bank): what goes wrong, the wrong fix people try, and the right fix with SYD products. Set problem_id to a short new slug for it.`
   }

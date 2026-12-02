@@ -18,6 +18,9 @@ export type CreativeStyle =
   | 'customer_story'
   | 'how_to'
   | 'story'
+  | 'explainer'
+  | 'history'
+  | 'did_you_know'
 
 export interface CreativeStyleSpec {
   label: string
@@ -107,6 +110,27 @@ export const CREATIVE_STYLES: Record<CreativeStyle, CreativeStyleSpec> = {
     still: '3–4 slide carousel comic: problem → wrong fix → right fix with the product → happy result.',
     source: 'syd',
   },
+  explainer: {
+    label: 'Explainer (educational)',
+    recipe: 'A cast member teaches one useful thing from the TOPIC BANK (how much to buy, how it works, how to choose), with the numbers on screen. Practical, clear, worth saving.',
+    reel: 'Narrated explainer: hook question → 2–4 steps or facts, one scene each with the number or key word on screen → how SYD helps → call to action.',
+    still: 'Carousel: the question on slide 1, one step or fact per slide, a "save this" closing slide.',
+    source: 'syd',
+  },
+  history: {
+    label: 'History',
+    recipe: 'The story behind a material or a way of building (from the TOPIC BANK): who, when and why — told like a short tale, then tied to what we build with today. Use only the facts given.',
+    reel: 'Narrated history in 4–5 beats: hook ("Alam mo ba kung saan galing…") → the past (who, when) → why it mattered → today at SYD → call to action.',
+    still: 'Carousel timeline: then → the invention → today, with one fact per slide.',
+    source: 'syd',
+  },
+  did_you_know: {
+    label: 'Did you know / myth vs fact',
+    recipe: 'One surprising fact or a common myth corrected (from the TOPIC BANK), with the practical takeaway. Invites comments and shares.',
+    reel: 'Opens on the surprising fact or "MYTH:" on screen → "FACT:" explained in 2–3 beats → the takeaway with SYD products → call to action.',
+    still: 'Single image or 2-slide carousel: "Myth" / "Fact" or a big "Alam mo ba?" headline.',
+    source: 'syd',
+  },
 }
 
 export const CREATIVE_STYLE_KEYS = Object.keys(CREATIVE_STYLES) as CreativeStyle[]
@@ -128,6 +152,9 @@ export function parseCreativeStyle(value: string | undefined): CreativeStyle | n
   if (v.startsWith('types')) return 'types_of'
   if (v.startsWith('customer') || v.startsWith('testimonial')) return 'customer_story'
   if (v.startsWith('how') || v.startsWith('tutorial')) return 'how_to'
+  if (v.startsWith('explain') || v.startsWith('educ')) return 'explainer'
+  if (v.startsWith('histor')) return 'history'
+  if (v.startsWith('did_you') || v.startsWith('myth') || v.startsWith('alam')) return 'did_you_know'
   if (v.startsWith('story') || v.startsWith('kuwento') || v.startsWith('problem')) return 'story'
   return null
 }

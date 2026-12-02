@@ -40,7 +40,7 @@ export function useImportInsights() {
 
 export function usePlanPosts() {
   return useMutation({
-    mutationFn: (input: { mode: 'today' | 'week'; note?: string; language?: 'english' | 'taglish'; story_reels?: number }) =>
+    mutationFn: (input: { mode: 'today' | 'week'; note?: string; language?: 'english' | 'taglish'; story_reels?: number; reel_type?: string }) =>
       postJson<{ posts: PlannedPost[]; confidence: string; notice?: string }>('/api/marketing/plan', input),
   })
 }
