@@ -20,7 +20,8 @@ import {
 import { CAST, isCastId } from '@/lib/marketing/cast'
 import { AnimatedReelScript } from '@/components/marketing/animated-reel-script'
 import { CAMERA_MOVES, LOCATIONS, SHOT_SIZES, type Location, type Shot } from '@/lib/marketing/shot-list'
-import { STUDIO_KITS, STUDIO_KIT_IDS, STUDIO_RECAP_STEP, type StudioBeat, type StudioCard, type StudioKitId } from '@/lib/marketing/studio-kits'
+import { STUDIO_KITS, STUDIO_KIT_IDS, type StudioBeat, type StudioCard, type StudioKitId } from '@/lib/marketing/studio-kits'
+import { STUDIO_MOVES, STUDIO_SIZES } from '@/lib/marketing/studio-design'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -53,14 +54,15 @@ export function AnimatedReelDialog({
   const [pickedStyle, setStyle] = useState<ReelStyle | null>(null)
   // Story (cast in a 3D world) or Studio 3D explainer; follows the saved storyboard until staff pick.
   const [pickedFormat, setFormat] = useState<ReelFormat | null>(null)
-  const format: ReelFormat = pickedFormat ?? (storyboard?.kit ? 'studio' : 'story')
+  const isStudio = !!(storyboard?.studio || storyboard?.kit)
+  const format: ReelFormat = pickedFormat ?? (isStudio ? 'studio' : 'story')
   const [narrationSeconds, setNarrationSeconds] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
   const audioRef = useRef<HTMLAudioElement>(null)
   const frameRef = useRef<HTMLIFrameElement>(null)
   const stopRef = useRef<(() => void) | null>(null)
 
-  const style: ReelStyle = pickedStyle ?? (storyboard?.kit ? 'studio-3d' : job?.style && job.style in REEL_STYLES ? job.style : 'flat-poster')
+  const style: ReelStyle = pickedStyle ?? (isStudio ? 'studio-3d' : job?.style && job.style in REEL_STYLES ? job.style : 'flat-poster')
   const voiceKey = suggestion.voice_media?.storage_key ?? null
   const hasNarration = !!voiceKey && (suggestion.voice_timepoints?.length ?? 0) > 0
 
@@ -165,7 +167,13 @@ export function AnimatedReelDialog({
                   {storyboard ? 'Rewrite with AI' : 'Make storyboard'}
                 </Button>
               </div>
-              {storyboard?.kit && (
+              {storyboard?.studio && (
+                <div className="rounded-md border bg-muted/40 p-2 text-xs space-y-1">
+                  <p><span className="font-medium">3D model designed for this reel:</span> {storyboard.studio.model.label} · {storyboard.studio.model.parts.length} parts{storyboard.studio.props.length ? ` · products: ${storyboard.studio.props.map((p) => p.label).join(', ')}` : ''}</p>
+                  <p className="text-muted-foreground">{storyboard.studio.unit === 'STEP' ? 'Steps' : 'Layers'}: {storyboard.studio.steps.map((x, n) => `${n + 1}. ${x}`).join(' · ')}. Not right? Click Rewrite with AI to design it again.</p>
+                </div>
+              )}
+              {storyboard?.kit && !storyboard.studio && (
                 <div className="flex items-center gap-2 text-xs">
                   <span className="text-muted-foreground">Studio 3D model:</span>
                   <Select value={storyboard.kit} onValueChange={(v) => setEdited({ ...storyboard, kit: v as StudioKitId })}>
@@ -190,8 +198,19 @@ export function AnimatedReelDialog({
                       <span className="text-xs text-muted-foreground">at {scene.start.toFixed(1)}s</span>
                       {scene.speaker && <Badge variant="secondary" className="text-[10px]">{CAST.find((c) => c.id === scene.speaker)?.name} speaks</Badge>}
                     </div>
-                    <p className="text-xs text-muted-foreground italic">&ldquo;{scene.spoken}&rdquo;</p>
-                    {scene.studio && storyboard.kit && <StudioBeatEditor kit={storyboard.kit} beat={scene.studio} onChange={(studio) => updateScene(i, { studio })} />}
+                    <p className="text-xs text-muted-foreground italic" title="As written for the voice">🔊 &ldquo;{scene.spoken}&rdquo;</p>
+                    <div className="space-y-1">
+                      <Label className="text-xs">On-screen text (captions — fix spelling here; the voice keeps the script&apos;s spelling)</Label>
+                      <Input value={scene.caption ?? ''} placeholder={scene.spoken} maxLength={300}
+                        onChange={(e) => updateScene(i, { caption: e.target.value || undefined })} />
+                    </div>
+                    {scene.studio && (storyboard.studio || storyboard.kit) && (
+                      <StudioBeatEditor
+                        steps={storyboard.studio ? storyboard.studio.steps : STUDIO_KITS[storyboard.kit!].parts.map((p) => p.label)}
+                        unit={storyboard.studio?.unit ?? (storyboard.kit ? STUDIO_KITS[storyboard.kit].unit : 'LAYER')}
+                        props={storyboard.studio?.props.map((p) => ({ id: p.id, label: p.label })) ?? []}
+                        beat={scene.studio} onChange={(studio) => updateScene(i, { studio })} />
+                    )}
                     {scene.shot && !scene.studio && <ShotEditor shot={scene.shot} onChange={(shot) => updateScene(i, { shot })} />}
                     <div className="grid gap-2 sm:grid-cols-2">
                       <div className="space-y-1 sm:col-span-2">
@@ -441,10 +460,11 @@ function ShotEditor({ shot, onChange }: { shot: Shot; onChange: (shot: Shot) => 
 }
 
 
-/** Studio 3D beat: which step of the model is on screen, the boxed key word, and the spec card. */
-function StudioBeatEditor({ kit, beat, onChange }: { kit: StudioKitId; beat: StudioBeat; onChange: (beat: StudioBeat) => void }) {
-  const k = STUDIO_KITS[kit]
-  const steps = ['The problem', ...k.parts.map((p, n) => `${k.unit === 'LAYER' ? 'Layer' : 'Step'} ${n + 1}: ${p.label}`), 'Recap + call to action']
+/** Studio 3D beat: the step on screen, camera, product, the boxed key word and the spec card. */
+function StudioBeatEditor({ steps, unit, props, beat, onChange }: {
+  steps: string[]; unit: 'LAYER' | 'STEP'; props: { id: string; label: string }[]; beat: StudioBeat; onChange: (beat: StudioBeat) => void
+}) {
+  const options = ['The problem', ...steps.map((p, n) => `${unit === 'LAYER' ? 'Layer' : 'Step'} ${n + 1}: ${p}`), 'Recap + call to action']
   const card: StudioCard = beat.card ?? { label: '', value: '', tone: 'neutral' }
   const setCard = (patch: Partial<StudioCard>) => {
     const next = { ...card, ...patch }
@@ -454,12 +474,32 @@ function StudioBeatEditor({ kit, beat, onChange }: { kit: StudioKitId; beat: Stu
     <div className="rounded-md bg-muted/50 p-2 space-y-1.5">
       <div className="flex flex-wrap gap-1.5">
         <Select value={String(beat.step)} onValueChange={(v) => onChange({ ...beat, step: Number(v) })}>
-          <SelectTrigger className="h-7 w-60 text-xs" aria-label="Model step"><SelectValue /></SelectTrigger>
-          <SelectContent>{steps.map((label, n) => <SelectItem key={n} value={String(n)}>{label}</SelectItem>)}</SelectContent>
+          <SelectTrigger className="h-7 w-56 text-xs" aria-label="Model step"><SelectValue /></SelectTrigger>
+          <SelectContent>{options.map((label, n) => <SelectItem key={n} value={String(n)}>{label}</SelectItem>)}</SelectContent>
         </Select>
-        <Input className="h-7 w-40 text-xs" placeholder="key word (boxed)" maxLength={30} value={beat.key ?? ''}
+        <Select value={beat.size ?? 'auto'} onValueChange={(v) => onChange({ ...beat, size: v === 'auto' ? undefined : (v as StudioBeat['size']) })}>
+          <SelectTrigger className="h-7 w-28 text-xs" aria-label="Shot size"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="auto">auto size</SelectItem>{STUDIO_SIZES.map((x) => <SelectItem key={x} value={x}>{x}</SelectItem>)}</SelectContent>
+        </Select>
+        <Select value={beat.move ?? 'auto'} onValueChange={(v) => onChange({ ...beat, move: v === 'auto' ? undefined : (v as StudioBeat['move']) })}>
+          <SelectTrigger className="h-7 w-32 text-xs" aria-label="Camera move"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="auto">auto move</SelectItem>{STUDIO_MOVES.map((x) => <SelectItem key={x} value={x}>{x.replace(/_/g, ' ')}</SelectItem>)}</SelectContent>
+        </Select>
+        {props.length > 0 && (
+          <Select value={beat.prop ?? 'none'} onValueChange={(v) => onChange({ ...beat, prop: v === 'none' ? undefined : v, ...(v === 'none' && beat.focus?.startsWith('prop:') ? { focus: 'model' } : {}) })}>
+            <SelectTrigger className="h-7 w-36 text-xs" aria-label="Product on turntable"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="none">no product</SelectItem>{props.map((p) => <SelectItem key={p.id} value={p.id}>{p.label}</SelectItem>)}</SelectContent>
+          </Select>
+        )}
+        <Input className="h-7 w-36 text-xs" placeholder="key word (boxed)" maxLength={30} value={beat.key ?? ''}
           onChange={(e) => onChange({ ...beat, key: e.target.value || undefined })} />
       </div>
+      {(beat.cast?.length || beat.effects?.length) ? (
+        <div className="flex flex-wrap gap-1">
+          {beat.cast?.map((c, k) => <span key={k} className="rounded-full border bg-background px-2 py-0.5 text-[10px] text-muted-foreground">{CAST.find((m) => m.id === c.cast)?.name ?? c.cast}: {c.action.replace(/_/g, ' ')} ({c.side})</span>)}
+          {beat.effects?.map((e) => <span key={e} className="rounded-full border bg-background px-2 py-0.5 text-[10px] text-muted-foreground">✨ {e}</span>)}
+        </div>
+      ) : null}
       <div className="flex flex-wrap gap-1.5">
         <Input className="h-7 w-32 text-xs font-mono" placeholder="CARD LABEL" maxLength={22} value={card.label}
           onChange={(e) => setCard({ label: e.target.value.toUpperCase() })} />
@@ -476,7 +516,7 @@ function StudioBeatEditor({ kit, beat, onChange }: { kit: StudioKitId; beat: Stu
           </SelectContent>
         </Select>
       </div>
-      {beat.step === STUDIO_RECAP_STEP && <p className="text-[10px] text-muted-foreground">Recap: all parts separate in an exploded view.</p>}
+      {beat.step === steps.length + 1 && <p className="text-[10px] text-muted-foreground">Recap: all parts separate in an exploded view.</p>}
     </div>
   )
 }

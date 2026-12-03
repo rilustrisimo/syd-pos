@@ -7,6 +7,7 @@
 import { isCastId, type CastId } from '@/lib/marketing/cast'
 import type { Shot } from '@/lib/marketing/shot-list'
 import { isStudioKit, sanitizeStudioBeat, type StudioBeat, type StudioKitId } from '@/lib/marketing/studio-kits'
+import { sanitizeBeatExtras, sanitizeStudioDesign, type StudioDesign } from '@/lib/marketing/studio-design'
 
 export type ReelStyle =
   | 'flat-poster' | 'pop-comic' | 'chalk-doodle' | 'golden-neon' | 'line-diagram' | 'whiteboard'
@@ -109,8 +110,10 @@ export function propForProduct(name: string | null | undefined): PropId | null {
 /** One scene per narration sentence. Times are seconds into the narration. */
 export interface StoryboardScene {
   role: SceneRole
-  /** What the narrator says during this scene (for staff reference). */
+  /** What the narrator says during this scene (as written for the voice). */
   spoken: string
+  /** On-screen text for this line when it should differ from the voice spelling (e.g. "G.I. sheet"). */
+  caption?: string
   start: number
   /** 1–4 words, shown big. */
   headline: string
@@ -136,8 +139,10 @@ export interface Storyboard {
   scenes: StoryboardScene[]
   productName: string | null
   productImageUrl: string | null
-  /** Studio 3D explainer storyboards: the model being explained. */
+  /** Studio 3D explainer storyboards: the model being explained (premade kit, older storyboards). */
   kit?: StudioKitId
+  /** Studio 3D explainer designed for this reel: blueprints the engine builds live. */
+  studio?: StudioDesign
 }
 
 /** What the templates read as window.REEL. */
@@ -151,6 +156,7 @@ export interface ReelData {
   cta: { site: string; phone: string | null }
   logoUrl: string
   kit: StudioKitId | null
+  studio: StudioDesign | null
 }
 
 export const REEL_LEAD_SECONDS = 0.4
@@ -201,6 +207,8 @@ export function buildReelData(opts: {
   const total = Math.round((lead + opts.narrationSeconds + REEL_END_HOLD_SECONDS) * 100) / 100
   const scenes = opts.storyboard.scenes.map((s, i, all) => ({
     ...s,
+    // Templates show `spoken` as captions: use the on-screen spelling when staff set one.
+    spoken: s.caption?.trim() || s.spoken,
     // First scene starts at 0 so the video doesn't open on an empty frame.
     start: i === 0 ? 0 : Math.round((s.start + lead) * 100) / 100,
     end: i + 1 < all.length ? Math.round((all[i + 1].start + lead) * 100) / 100 : total,
@@ -214,6 +222,7 @@ export function buildReelData(opts: {
     cta: { site: opts.site, phone: opts.phone },
     logoUrl: opts.logoUrl,
     kit: opts.storyboard.kit ?? null,
+    studio: opts.storyboard.studio ?? null,
   }
 }
 
@@ -232,7 +241,7 @@ export function formatPhoneForReel(raw: string | null | undefined): string | nul
  * moods and props only; text trimmed to the template limits.
  */
 export function sanitizeStoryboard(raw: unknown, cleanShot?: (raw: unknown) => Shot | null): Storyboard | null {
-  const r = raw as { scenes?: unknown[]; productName?: unknown; productImageUrl?: unknown; kit?: unknown } | null
+  const r = raw as { scenes?: unknown[]; productName?: unknown; productImageUrl?: unknown; kit?: unknown; studio?: unknown } | null
   if (!r || !Array.isArray(r.scenes) || r.scenes.length === 0 || r.scenes.length > MAX_SCENES) return null
   const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
   const scenes: StoryboardScene[] = []
@@ -255,6 +264,7 @@ export function sanitizeStoryboard(raw: unknown, cleanShot?: (raw: unknown) => S
     scenes.push({
       role: (SCENE_ROLES as string[]).includes(String(s.role)) ? (s.role as SceneRole) : 'proof',
       spoken: text(s.spoken, 300),
+      ...(text(s.caption, 300) ? { caption: text(s.caption, 300) } : {}),
       start,
       headline: text(s.headline, 60) || ' ',
       ...(text(s.sub, 60) ? { sub: text(s.sub, 60) } : {}),
@@ -264,7 +274,7 @@ export function sanitizeStoryboard(raw: unknown, cleanShot?: (raw: unknown) => S
       ...(props.length ? { props } : {}),
       ...(isCastId(s.speaker) ? { speaker: s.speaker } : {}),
       ...(() => { const shot = cleanShot && s.shot ? cleanShot(s.shot) : null; return shot ? { shot } : {} })(),
-      ...(() => { const studio = s.studio ? sanitizeStudioBeat(s.studio) : null; return studio ? { studio } : {} })(),
+      ...(() => { const studio = s.studio ? sanitizeStudioBeat(s.studio) : null; return studio ? { studio: { ...studio, ...sanitizeBeatExtras(s.studio as Record<string, unknown>) } } : {} })(),
     })
   }
   scenes.sort((a, b) => a.start - b.start)
@@ -274,5 +284,6 @@ export function sanitizeStoryboard(raw: unknown, cleanShot?: (raw: unknown) => S
     productName: text(r.productName, 80) || null,
     productImageUrl: typeof r.productImageUrl === 'string' && /^https:\/\//.test(r.productImageUrl) ? r.productImageUrl : null,
     ...(isStudioKit(r.kit) ? { kit: r.kit } : {}),
+    ...(() => { const studio = r.studio ? sanitizeStudioDesign(r.studio) : null; return studio ? { studio } : {} })(),
   }
 }

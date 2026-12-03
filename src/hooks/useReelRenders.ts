@@ -37,8 +37,12 @@ export function useGenerateStoryboard() {
   const queryClient = useQueryClient()
   return useMutation({
     // format 'studio': a Studio 3D explainer storyboard (model steps + spec cards).
-    mutationFn: ({ id, format }: { id: string; format?: ReelFormat }) =>
-      postJson<{ storyboard: Storyboard }>('/api/content/generate-storyboard', { suggestion_id: id, format }),
+    // Studio takes two calls: design the 3D model, then direct each line with it.
+    mutationFn: async ({ id, format }: { id: string; format?: ReelFormat }) => {
+      if (format !== 'studio') return postJson<{ storyboard: Storyboard }>('/api/content/generate-storyboard', { suggestion_id: id, format })
+      const { design } = await postJson<{ design: unknown }>('/api/content/generate-storyboard', { suggestion_id: id, format, phase: 'design' })
+      return postJson<{ storyboard: Storyboard }>('/api/content/generate-storyboard', { suggestion_id: id, format, phase: 'beats', design })
+    },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['content_suggestions'] }),
   })
 }

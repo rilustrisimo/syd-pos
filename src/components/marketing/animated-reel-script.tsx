@@ -17,6 +17,7 @@ import { defaultVoiceFor } from '@/lib/marketing/voices'
 import { parseNarrationLanguage, type NarrationLanguage } from '@/lib/marketing/narration-language'
 import { parseScriptLines } from '@/lib/marketing/reel-script'
 import { CAST } from '@/lib/marketing/cast'
+import { getContentMediaUrl } from '@/hooks/useContentMedia'
 import type { ReelFormat } from '@/hooks/useReelRenders'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
@@ -97,6 +98,16 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
               {hasNarration ? 'Remake narration' : 'Make narration'}
             </Button>
           </div>
+          {hasNarration && suggestion.voice_media?.storage_key && (
+            <div className="space-y-1 rounded-md border bg-background p-2">
+              <p className="text-xs font-medium">Listen to the narration</p>
+              {/* key: reload the player when a new narration is made */}
+              <audio key={suggestion.voice_media.storage_key} src={getContentMediaUrl(suggestion.voice_media.storage_key)} controls preload="none" className="w-full h-9" />
+              <p className="text-[11px] text-muted-foreground">
+                Word said wrong? Spell it the way it sounds in the script (e.g. &ldquo;dyi-ay sheet&rdquo;) and remake the narration. The on-screen text keeps the correct spelling — set it per scene in the storyboard.
+              </p>
+            </div>
+          )}
           {hasNarration && <p className="text-xs text-amber-700">Remaking the narration changes the timing — make the storyboard again afterwards.</p>}
         </div>
       )}

@@ -19,7 +19,7 @@ import { createClient } from '@/lib/supabase/server'
 import { NARRATION_LANGUAGE_RULES, parseNarrationLanguage } from '@/lib/marketing/narration-language'
 import { geminiGenerate, geminiJson, GeminiError } from '@/lib/marketing/gemini'
 import { drawTreatment, formatScript, HOOKS, REEL_SCRIPT_SCHEMA, REEL_SCRIPT_SYSTEM, reelScriptPrompt, STUDIO_SCRIPT_SYSTEM, studioScriptPrompt, studioScriptSchema, type ReelScriptLine } from '@/lib/marketing/reel-script'
-import { kitForText, STUDIO_KIT_IDS, studioKitsBrief } from '@/lib/marketing/studio-kits'
+import { STUDIO_KIT_IDS, STUDIO_KITS, studioKitsBrief } from '@/lib/marketing/studio-kits'
 import { CREATIVE_STYLES, isCreativeStyle } from '@/lib/marketing/creative-styles'
 import { CAST, type CastId } from '@/lib/marketing/cast'
 import { TOPIC_BANK } from '@/lib/marketing/topic-bank'
@@ -151,30 +151,32 @@ async function animatedScript(db: any, suggestionId: string, language: ReturnTyp
   const recentOpenings = (recent ?? []).map((r: any) => String(r.voice_script).split(/\n|(?<=[.!?])\s/)[0].trim()).filter((o: string) => o.length > 4).slice(0, 12)
 
   if (studio) {
-    const suggestedKit = kitForText([productName, suggestion.idea?.title, suggestion.idea?.description, facts].filter(Boolean).join(' '))
-    let result: { kit?: string; title?: string; lines?: string[] }
+    const about = [productName, suggestion.idea?.title, suggestion.idea?.description, facts].filter(Boolean).join(' ')
+    const kits = STUDIO_KIT_IDS.filter((id) => new RegExp(STUDIO_KITS[id].match.source, 'i').test(about)).slice(0, 2)
+    let result: { title?: string; lines?: ReelScriptLine[] }
     try {
       result = await geminiJson({
         feature: 'generate-reel-script',
         system: STUDIO_SCRIPT_SYSTEM,
         prompt: studioScriptPrompt({
-          language, kitsBrief: studioKitsBrief(), suggestedKit, hook: HOOKS[Math.floor(Math.random() * HOOKS.length)],
-          idea: suggestion.idea, productName, facts, recentOpenings,
+          language, reference: kits.length ? kits.map((id) => studioKitsBrief(id)).join('\n') : null,
+          hook: HOOKS[Math.floor(Math.random() * HOOKS.length)],
+          idea: suggestion.idea, productName, character, facts, recentOpenings,
         }),
-        schema: studioScriptSchema(STUDIO_KIT_IDS),
-        maxOutputTokens: 2500,
+        schema: studioScriptSchema(),
+        maxOutputTokens: 3000,
         temperature: 0.9,
       })
     } catch (err) {
       const message = err instanceof GeminiError ? err.message : 'Failed to write the reel script — try again'
       return NextResponse.json({ error: message }, { status: 502 })
     }
-    const studioLines = (result.lines ?? []).map((l) => String(l ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean)
+    const studioLines = (result.lines ?? []).filter((l) => l?.text?.trim())
     if (studioLines.length < 6) return NextResponse.json({ error: 'Gemini returned a script that is too short — try again' }, { status: 502 })
-    const voice_script = studioLines.join('\n').slice(0, 2000)
+    const voice_script = formatScript(studioLines).slice(0, 2000)
     const { error } = await db.from('content_suggestions').update({ voice_script }).eq('id', suggestionId)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-    return NextResponse.json({ voice_script, treatment: 'Studio explainer', kit: result.kit })
+    return NextResponse.json({ voice_script, treatment: 'Studio explainer' })
   }
 
   let lines: ReelScriptLine[]

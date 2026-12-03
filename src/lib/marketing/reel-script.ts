@@ -179,65 +179,70 @@ export const hasCastLines = (script: string) => parseScriptLines(script).some((l
 export const spokenText = (script: string) => parseScriptLines(script).map((l) => l.text).join(' ')
 
 // ── Studio 3D explainer scripts ("Ang 5 layers ng…") ─────────────────────────
-// Narrator only, built on one STUDIO kit (lib/marketing/studio-kits.ts): the
-// problem, then the kit's five parts in order, a recap and the CTA. Every
-// line is something the 3D model shows at that moment.
+// A narrator explains how one thing is built right, step by step, while a
+// realistic 3D model of it builds up; up to two cast members appear beside
+// the model with short lines. The model is designed afterwards from this
+// script (studio-design.ts), so any build the store's products go into works.
 
 export const STUDIO_SCRIPT_SYSTEM = `You write premium 3D explainer reels (40–60 seconds) for SYD
 Construction Supplies Trading, a hardware and construction supplies store in
 Talakag, Bukidnon, Philippines. The video is a realistic 3D model in a dark
 studio that builds up part by part while a narrator explains — like the
-best "how it's built" explainers on Reels and TikTok.
+best "how it's built" explainers on Reels and TikTok. Studio-styled
+characters from the cast can stand beside the model.
 
 Rules:
-- One narrator, no characters.
-- Structure: (1) a hook line about the PROBLEM the viewer has (what we see:
-  the problem model), (2) one more line that sets up "the N layers/steps",
-  (3) for each of the kit's 5 parts IN ORDER: the first line starts with the
-  unit and number ("Layer 1:", "Step 2:" — or the language's natural
-  equivalent) and names the part; a second short line may say WHY it
-  matters, (4) a recap line ("Limang layer. Wala nang tulo."), (5) a soft
-  CTA: sydconstruct.com or call the store ("nasa screen ang number") —
-  never read out a phone number.
+- Subject: ONE thing people build, fix, renovate or install (a roof, a
+  slab, a wall, a CR, a ceiling, a fence, wiring, a store extension, a
+  water tank stand…) that fits the post. 3–6 parts or steps, in build order.
+- Structure: (1) a hook line about the PROBLEM the viewer has, (2) one line
+  that sets up "the N layers/steps", (3) for each part IN ORDER: a line that
+  starts with the unit and number ("Layer 1:", "Step 2:" — or the language's
+  natural equivalent) and names the part, and optionally one short line on
+  WHY it matters, (4) a recap line, (5) a soft CTA: sydconstruct.com or call
+  the store ("nasa screen ang number") — never read out a phone number.
+- Cast: at most 2 cast members with 2–4 short lines in total (a reaction to
+  the problem, a tip, the thumbs-up at the end). The narrator carries it.
 - Short, punchy, spoken sentences (max 14 words). Concrete, true, practical.
-- Only state facts from the kit's part notes or general, well-known good
+- Only state facts from the reference notes or general, well-known good
   practice. Never invent prices, brands, measurements or promises.
 - Mention SYD once, naturally.
 - Avoid these tired phrases: ${BANNED.join(' · ')}.`
 
-export function studioScriptSchema(kitIds: string[]) {
+export function studioScriptSchema() {
   return {
     type: 'OBJECT',
     properties: {
-      kit: { type: 'STRING', enum: kitIds },
       title: { type: 'STRING', description: 'Series title, e.g. "Ang 5 layers ng bubong na hindi tumutulo".' },
-      lines: { type: 'ARRAY', items: { type: 'STRING', description: 'One spoken line (one or two short sentences).' } },
+      lines: REEL_SCRIPT_SCHEMA.properties.lines,
     },
-    required: ['kit', 'title', 'lines'],
+    required: ['title', 'lines'],
   }
 }
 
 export function studioScriptPrompt(opts: {
   language: NarrationLanguage
-  kitsBrief: string
-  suggestedKit: string
+  reference: string | null
   hook: string
   idea: { title?: string; angle?: string; description?: string } | null
   productName: string | null
+  character: CastId | null
   facts: string | null
   recentOpenings: string[]
 }): string {
+  const who = opts.character ? CAST.find((c) => c.id === opts.character) : null
   return [
-    'KITS (the 3D models we can build; parts in order):', opts.kitsBrief, '',
-    `SUGGESTED KIT: ${opts.suggestedKit} (pick another only if it clearly fits the post better).`,
+    'CAST (speaker ids):', castBrief(), '',
+    opts.reference ? `REFERENCE (usual parts and true facts for similar builds — follow them when the subject matches):\n${opts.reference}` : '',
     `LANGUAGE: ${NARRATION_LANGUAGE_RULES[opts.language]}`,
     `HOOK: open with ${opts.hook}. First line at most 10 words.`,
     opts.idea?.title ? `POST IDEA: ${opts.idea.title}${opts.idea.angle ? ` — ${opts.idea.angle}` : ''}` : '',
     opts.idea?.description ? `IDEA DETAILS: ${opts.idea.description.slice(0, 700)}` : '',
     opts.productName ? `FEATURED PRODUCT (mention it at the part it belongs to): ${opts.productName}` : '',
+    who ? `CHARACTER who fits this post: ${who.name} (${who.id}).` : '',
     opts.facts ? `EXTRA FACTS you may use: ${opts.facts}` : '',
     opts.recentOpenings.length ? `Recent reels opened like this — do NOT open the same way:\n${opts.recentOpenings.map((o) => `- ${o}`).join('\n')}` : '',
     '',
-    'LENGTH: 11–15 lines, 110–170 words in total, under 1,500 characters.',
+    'LENGTH: 11–16 lines, 110–180 words in total, under 1,600 characters.',
   ].filter(Boolean).join('\n')
 }

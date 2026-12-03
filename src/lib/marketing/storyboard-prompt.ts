@@ -114,6 +114,7 @@ export const STORYBOARD_SCHEMA = {
           pose: { type: 'STRING', enum: [...POSES] },
           mood: { type: 'STRING', enum: [...MOODS, 'none'] },
           props: { type: 'ARRAY', items: { type: 'STRING', enum: [...PROP_IDS] } },
+          caption: { type: 'STRING', description: 'The sentence as subtitles show it: same words, correct spelling for reading (the narration may be spelled phonetically for the voice, e.g. "dyi-ay sheet" → "G.I. sheet").' },
           shot: SHOT_SCHEMA,
         },
         required: ['role', 'headline', 'character', 'pose', 'props', 'shot'],
@@ -124,7 +125,7 @@ export const STORYBOARD_SCHEMA = {
 }
 
 export interface GeminiScene {
-  role?: string; headline?: string; sub?: string; stamp?: string; items?: string[]
+  role?: string; headline?: string; sub?: string; stamp?: string; items?: string[]; caption?: string
   character?: string; pose?: string; mood?: string; props?: string[]
   shot?: unknown
 }
@@ -153,72 +154,5 @@ export function storyboardPrompt(opts: {
     '',
     `There are ${sentences.length} scenes. Design exactly ${sentences.length} scenes, in order:`,
     ...sentences.map((s, i) => `${i + 1}. ${s.speaker ? `${s.speaker} (cast) says` : 'Narrator says'}: "${s.text}"`),
-  ].filter(Boolean).join('\n')
-}
-
-// ── Studio 3D explainer storyboards ─────────────────────────────────────────
-// One beat per spoken line: which step of the kit's model is on screen, the
-// key word boxed in the caption, and an optional spec card.
-
-export const STUDIO_STORYBOARD_SYSTEM = `You are the motion designer of a premium 3D explainer reel: one
-realistic model builds up part by part in a dark studio while the narrator
-speaks. For EVERY spoken line you decide what the model shows (its STEP),
-the KEY word to highlight in the caption, and a small spec CARD.
-
-STEPS: 0 = the problem (the bad/old version), 1–5 = the kit's parts in
-order (each part appears on the line that names it and stays), 6 = the
-recap (all parts exploded apart) and the call to action.
-- Steps never go backwards. The first line is step 0. The last line is 6.
-- A line that names "Layer/Step N" or the part gets that part's step; a
-  "why it matters" line keeps the same step.
-- KEY: 1–3 words copied EXACTLY from the line (the part name or the most
-  important word).
-- CARD (on about 2 of every 3 lines, never two identical): monospace spec
-  card, like a technical label. label = 1–3 words in CAPS ("ROOF SHEET",
-  "LEAK RISK"), value = 1–4 words ("Pre-painted G.I."), note = a short true
-  detail (≤ 5 words) or empty. tone: warn on the problem line ("LEAK RISK" /
-  "HIGH", meter 85–95), ok on the recap ("LEAK RISK" / "LOW", meter 5–10),
-  neutral otherwise (no meter). Use only true, general facts — no prices,
-  brands or measurements that aren't in the line or the kit notes.
-- headline: 1–4 words for the line (used by other styles).`
-
-export function studioStoryboardSchema(kitIds: string[]) {
-  return {
-    type: 'OBJECT',
-    properties: {
-      kit: { type: 'STRING', enum: kitIds },
-      scenes: {
-        type: 'ARRAY',
-        items: {
-          type: 'OBJECT',
-          properties: {
-            step: { type: 'INTEGER', description: '0 = problem, 1–5 = part, 6 = recap/CTA.' },
-            key: { type: 'STRING' },
-            headline: { type: 'STRING' },
-            card: {
-              type: 'OBJECT',
-              properties: {
-                label: { type: 'STRING' }, value: { type: 'STRING' }, note: { type: 'STRING' },
-                tone: { type: 'STRING', enum: ['neutral', 'warn', 'ok'] }, meter: { type: 'INTEGER' },
-              },
-            },
-          },
-          required: ['step', 'key', 'headline'],
-        },
-      },
-    },
-    required: ['kit', 'scenes'],
-  }
-}
-
-export function studioStoryboardPrompt(opts: { lines: string[]; kitsBrief: string; suggestedKit: string; language: string; productName: string | null }): string {
-  return [
-    'KITS (the models; parts in order):', opts.kitsBrief, '',
-    `SUGGESTED KIT: ${opts.suggestedKit} (choose the kit the script is about).`,
-    `Card and headline language: ${opts.language} (labels may stay in English caps).`,
-    opts.productName ? `FEATURED PRODUCT: ${opts.productName}` : '',
-    '',
-    `SPOKEN LINES (return exactly ${opts.lines.length} scenes, in order):`,
-    ...opts.lines.map((l, i) => `${i + 1}. ${l}`),
   ].filter(Boolean).join('\n')
 }

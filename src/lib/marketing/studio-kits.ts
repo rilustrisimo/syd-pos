@@ -6,7 +6,9 @@
 //
 // The script names the parts in this order, the storyboard maps every spoken
 // line to a step: 0 = the problem (hook), 1..5 = the parts, 6 = the recap/CTA.
-// Plain module (no imports) so reel-styles.ts can use it without a cycle.
+// Plain module (type-only imports) so reel-styles.ts can use it without a cycle.
+
+import type { StudioBeatV2 } from '@/lib/marketing/studio-design'
 
 export type StudioKitId = 'roof' | 'slab' | 'chb_wall' | 'tile_floor' | 'paint_wall' | 'plumbing'
 
@@ -103,7 +105,8 @@ export const isStudioKit = (v: unknown): v is StudioKitId => typeof v === 'strin
 export const STUDIO_RECAP_STEP = 6
 
 export interface StudioCard { label: string; value: string; note?: string; tone: 'neutral' | 'warn' | 'ok'; meter?: number }
-export interface StudioBeat { step: number; key?: string; card?: StudioCard }
+/** Beat per spoken line; AI-designed reels add camera, cast and prop fields (studio-design.ts). */
+export type StudioBeat = StudioBeatV2
 
 /** The kit that best fits a product or topic text (roof when nothing matches). */
 export function kitForText(text: string | null | undefined): StudioKitId {
@@ -134,7 +137,8 @@ export function sanitizeStudioBeat(raw: unknown): StudioBeat | null {
       }
     : undefined
   return {
-    step: Math.min(STUDIO_RECAP_STEP, Math.max(0, step)),
+    // Up to 6 designed steps, so the recap can be step 7.
+    step: Math.min(7, Math.max(0, step)),
     ...(str(r.key, 30) ? { key: str(r.key, 30) } : {}),
     ...(card ? { card } : {}),
   }
