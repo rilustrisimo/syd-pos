@@ -5,6 +5,7 @@
 // helpers — safe for server routes and the client.
 
 import { isCastId, type CastId } from '@/lib/marketing/cast'
+import type { Shot } from '@/lib/marketing/shot-list'
 
 export type ReelStyle =
   | 'flat-poster' | 'pop-comic' | 'chalk-doodle' | 'golden-neon' | 'line-diagram' | 'whiteboard'
@@ -55,7 +56,7 @@ export const PROP_IDS = [
   'paint_can', 'paint_roller', 'sealant', 'pvc_pipe', 'faucet', 'electrical_wire', 'bulb',
   'nails', 'hammer', 'shovel', 'wheelbarrow', 'truck', 'house', 'roof', 'fence',
   'pig', 'chicken', 'rain_cloud', 'sun', 'water_drop', 'crack', 'rust', 'phone',
-  'termite', 'rotten_post', 'wet_soil', 'concrete_post', 'formwork', 'shield',
+  'termite', 'rotten_post', 'wet_soil', 'concrete_post', 'formwork', 'shield', 'bucket',
 ] as const
 export type PropId = (typeof PROP_IDS)[number]
 
@@ -119,6 +120,10 @@ export interface StoryboardScene {
   character?: SceneCharacter
   /** Up to 3 objects tied to what's said (drawn in the style). */
   props?: PropId[]
+  /** Cast member speaking this line (animated-reel scripts); absent = narrator. */
+  speaker?: CastId
+  /** The director's shot (3D styles act it out; 2D styles ignore it). */
+  shot?: Shot
 }
 
 export interface Storyboard {
@@ -142,18 +147,21 @@ export interface ReelData {
 
 export const REEL_LEAD_SECONDS = 0.4
 export const REEL_END_HOLD_SECONDS = 1.8
-export const MAX_SCENES = 6
+// Animated reels run 45–75 s: one shot per sentence or cast line.
+export const MAX_SCENES = 18
 
 /**
  * Groups narration timepoints (caption chunks) into sentences: a chunk that
  * ends with . ! or ? closes a sentence. Merges the shortest neighbours until
  * there are at most MAX_SCENES.
  */
-export function timepointsToSentences(timepoints: { text: string; start: number }[]): { text: string; start: number }[] {
-  const out: { text: string; start: number }[] = []
-  let current: { text: string; start: number } | null = null
+export function timepointsToSentences(timepoints: { text: string; start: number; speaker?: string }[]): { text: string; start: number; speaker?: string }[] {
+  const out: { text: string; start: number; speaker?: string }[] = []
+  let current: { text: string; start: number; speaker?: string } | null = null
   for (const tp of timepoints) {
-    if (!current) current = { text: tp.text.trim(), start: tp.start }
+    // A change of speaker always starts a new sentence (its own shot).
+    if (current && current.speaker !== tp.speaker) { out.push(current); current = null }
+    if (!current) current = { text: tp.text.trim(), start: tp.start, ...(tp.speaker ? { speaker: tp.speaker } : {}) }
     else current.text = `${current.text} ${tp.text.trim()}`
     if (/[.!?…]["')\]]*$/.test(tp.text.trim())) {
       out.push(current)
@@ -164,9 +172,10 @@ export function timepointsToSentences(timepoints: { text: string; start: number 
   while (out.length > MAX_SCENES) {
     let best = 0
     for (let i = 1; i < out.length - 1; i++) {
-      if (out[i].text.length + out[i + 1].text.length < out[best].text.length + out[best + 1].text.length) best = i
+      if (out[i].speaker !== out[i + 1].speaker) continue
+      if (out[best].speaker !== out[best + 1].speaker || out[i].text.length + out[i + 1].text.length < out[best].text.length + out[best + 1].text.length) best = i
     }
-    out.splice(best, 2, { text: `${out[best].text} ${out[best + 1].text}`, start: out[best].start })
+    out.splice(best, 2, { ...out[best], text: `${out[best].text} ${out[best + 1].text}` })
   }
   return out
 }
@@ -213,7 +222,7 @@ export function formatPhoneForReel(raw: string | null | undefined): string | nul
  * Cleans a storyboard from Gemini or the browser: known roles, cast, poses,
  * moods and props only; text trimmed to the template limits.
  */
-export function sanitizeStoryboard(raw: unknown): Storyboard | null {
+export function sanitizeStoryboard(raw: unknown, cleanShot?: (raw: unknown) => Shot | null): Storyboard | null {
   const r = raw as { scenes?: unknown[]; productName?: unknown; productImageUrl?: unknown } | null
   if (!r || !Array.isArray(r.scenes) || r.scenes.length === 0 || r.scenes.length > MAX_SCENES) return null
   const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -244,6 +253,8 @@ export function sanitizeStoryboard(raw: unknown): Storyboard | null {
       ...(items.length ? { items } : {}),
       ...(character ? { character } : {}),
       ...(props.length ? { props } : {}),
+      ...(isCastId(s.speaker) ? { speaker: s.speaker } : {}),
+      ...(() => { const shot = cleanShot && s.shot ? cleanShot(s.shot) : null; return shot ? { shot } : {} })(),
     })
   }
   scenes.sort((a, b) => a.start - b.start)

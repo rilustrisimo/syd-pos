@@ -7,13 +7,22 @@
  * captions), then trigger synthesize-voice separately once it reads
  * the way they want.
  *
+ * mode: 'animated' writes a 45–75 s animated-reel script instead: a
+ * narrator plus short cast lines ("Name: text"), with a random treatment
+ * and hook so reels don't repeat (lib/marketing/reel-script.ts).
+ *
  * Requires GEMINI_API_KEY (server-only, never NEXT_PUBLIC_*).
  */
 
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { NARRATION_LANGUAGE_RULES, parseNarrationLanguage } from '@/lib/marketing/narration-language'
-import { geminiGenerate, GeminiError } from '@/lib/marketing/gemini'
+import { geminiGenerate, geminiJson, GeminiError } from '@/lib/marketing/gemini'
+import { drawTreatment, formatScript, REEL_SCRIPT_SCHEMA, REEL_SCRIPT_SYSTEM, reelScriptPrompt, type ReelScriptLine } from '@/lib/marketing/reel-script'
+import { CREATIVE_STYLES, isCreativeStyle } from '@/lib/marketing/creative-styles'
+import { CAST, type CastId } from '@/lib/marketing/cast'
+import { TOPIC_BANK } from '@/lib/marketing/topic-bank'
+import { PROBLEM_BANK } from '@/lib/marketing/problem-bank'
 
 // Gemini fallback (lib/marketing/gemini.ts) may try several models within 55 s.
 export const maxDuration = 60
@@ -47,11 +56,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Not authorized' }, { status: 403 })
     }
 
-    const { suggestion_id, language: rawLanguage } = await request.json() as { suggestion_id?: string; language?: string }
+    const { suggestion_id, language: rawLanguage, mode } = await request.json() as { suggestion_id?: string; language?: string; mode?: string }
     const language = parseNarrationLanguage(rawLanguage)
     if (!suggestion_id) {
       return NextResponse.json({ error: 'suggestion_id is required' }, { status: 400 })
     }
+
+    if (mode === 'animated') return animatedScript(supabase as any, suggestion_id, language)
 
     const { data: suggestion } = await (supabase as any)
       .from('content_suggestions')
@@ -101,4 +112,67 @@ export async function POST(request: Request) {
     console.error('[generate-voice-script]', err)
     return NextResponse.json({ error: err?.message || 'Failed to generate voice script' }, { status: 500 })
   }
+}
+
+/** The facts a script may state: the topic's facts, or the problem's wrong/right fix (from "… problem <id>." notes). */
+function factsFor(notes: string | null): { facts: string | null; character: CastId | null } {
+  const id = notes?.match(/problem ([a-z0-9-]+)/)?.[1]
+  const name = notes?.match(/^Story: ([^·.]+)/)?.[1]?.trim()
+  const character = CAST.find((c) => c.name === name)?.id ?? null
+  const topic = TOPIC_BANK.find((t) => t.id === id)
+  if (topic) return { facts: topic.facts, character: character ?? topic.host }
+  const problem = PROBLEM_BANK.find((p) => p.id === id)
+  if (problem) return { facts: `Problem: ${problem.problem}. Wrong fix people try: ${problem.wrong_fix}. Right fix: ${problem.right_fix}.`, character }
+  return { facts: null, character }
+}
+
+async function animatedScript(db: any, suggestionId: string, language: ReturnType<typeof parseNarrationLanguage>) {
+  const { data: suggestion } = await db
+    .from('content_suggestions')
+    .select('id, script, voice_script, notes, creative_style, source_product_id, idea:content_ideas(title, angle, description)')
+    .eq('id', suggestionId)
+    .single()
+  if (!suggestion) return NextResponse.json({ error: 'Post not found' }, { status: 404 })
+
+  const styleKey: unknown = suggestion.creative_style
+  const style = isCreativeStyle(styleKey) ? styleKey : null
+  const { treatment, hook } = drawTreatment(style)
+  const { facts, character } = factsFor(suggestion.notes)
+  let productName: string | null = null
+  if (suggestion.source_product_id) {
+    const { data: product } = await db.from('products').select('name').eq('id', suggestion.source_product_id).single()
+    productName = product?.name ?? null
+  }
+  // Openings of recent reel scripts, so this one starts differently.
+  const { data: recent } = await db.from('content_suggestions')
+    .select('voice_script').not('voice_script', 'is', null).neq('id', suggestionId)
+    .order('created_at', { ascending: false }).limit(15)
+  const recentOpenings = (recent ?? []).map((r: any) => String(r.voice_script).split(/\n|(?<=[.!?])\s/)[0].trim()).filter((o: string) => o.length > 4).slice(0, 12)
+
+  let lines: ReelScriptLine[]
+  try {
+    const result = await geminiJson<{ title?: string; logline?: string; lines?: ReelScriptLine[] }>({
+      feature: 'generate-reel-script',
+      system: REEL_SCRIPT_SYSTEM,
+      prompt: reelScriptPrompt({
+        language, treatment, hook,
+        styleLabel: style ? CREATIVE_STYLES[style].label : null,
+        idea: suggestion.idea, postScript: suggestion.voice_script || suggestion.script,
+        productName, character, facts, recentOpenings,
+      }),
+      schema: REEL_SCRIPT_SCHEMA,
+      maxOutputTokens: 3000,
+      temperature: 1.0,
+    })
+    lines = (result.lines ?? []).filter((l) => l?.text?.trim())
+  } catch (err) {
+    const message = err instanceof GeminiError ? err.message : 'Failed to write the reel script — try again'
+    return NextResponse.json({ error: message }, { status: 502 })
+  }
+  if (lines.length < 4) return NextResponse.json({ error: 'Gemini returned a script that is too short — try again' }, { status: 502 })
+
+  const voice_script = formatScript(lines).slice(0, 2000)
+  const { error } = await db.from('content_suggestions').update({ voice_script }).eq('id', suggestionId)
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json({ voice_script, treatment: treatment.label })
 }

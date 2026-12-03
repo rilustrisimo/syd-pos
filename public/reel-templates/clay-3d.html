@@ -6,13 +6,13 @@
 <!-- 3D reel look: engine in _toon3d.js, overlay styles in _toon3d.css; this file sets the look (window.SKIN). -->
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&display=block" rel="stylesheet">
 <link rel="stylesheet" href="_toon3d.css">
-<style>:root { --font:"Fredoka"; --ink:#3d3557; --key:#ff8fab; --accent:#7048e8; --site:#7048e8; --stroke:14px; } body { background:#ffe8f0; } .cap { font-weight:700; } .stamp { color:#fff; background:#7048e8; }</style>
+<style>:root { --font:"Fredoka"; --ink:#3d3557; --key:#ff8fab; --accent:#7048e8; --site:#7048e8; --stroke:14px; } body { background:#ffe8f0; } .subs { font-weight:700; } .stamp { color:#fff; background:#7048e8; }</style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 </head>
 <body>
 <canvas id="gl" width="1080" height="1920"></canvas>
 <div id="ui"></div>
-<script>window.SKIN = { font: 'Fredoka', outline: false, ramp: [150, 190, 225, 255], tint: 0.2, grass: 0x6fbf73, path: 0xcdb9a0, skyTop: '#ffd6e7', skyBottom: '#fff4e0', rainTop: '#a5b4c8', rainBottom: '#e6ebf2', ambient: [0xfff5ee, 0.75], sun: [0xffffff, 0.55], sunPos: [-4, 9, 8], fill: [0xffe0f0, 0.25], ink: 0x3d3557 }</script>
+<script>window.SKIN = { font: 'Fredoka', outline: false, ramp: [150, 190, 225, 255], tint: 0.2, skyTint: 0.4, skyTintColor: '#ffd6e7', grass: 0x6fbf73, path: 0xcdb9a0, ambient: [0xfff5ee, 0.75], sun: [0xffffff, 0.55], fill: [0xffe0f0, 0.25], ink: 0x3d3557 }</script>
 <script src="_toon3d.js"></script>
 </body>
 </html>

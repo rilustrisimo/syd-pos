@@ -16,6 +16,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireMarketingStaff } from '@/lib/marketing/staff-auth'
 import { dispatchGithubRender, localWorkerOnline } from '@/lib/marketing/reel-dispatch'
+import { sanitizeShot } from '@/lib/marketing/shot-list'
 import { buildReelData, formatPhoneForReel, isReelStyle, sanitizeStoryboard, MAX_SCENES } from '@/lib/marketing/reel-styles'
 
 /** Keeps GitHub Actions inside the free 2,000 min/month (~2 min per render). */
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
     const body = await request.json() as { suggestion_id?: string; style?: string; storyboard?: unknown; narration_seconds?: number }
     if (!body.suggestion_id) return NextResponse.json({ error: 'suggestion_id is required' }, { status: 400 })
     if (!isReelStyle(body.style)) return NextResponse.json({ error: 'Pick a style' }, { status: 400 })
-    const storyboard = sanitizeStoryboard(body.storyboard)
+    const storyboard = sanitizeStoryboard(body.storyboard, sanitizeShot)
     if (!storyboard) return NextResponse.json({ error: `The storyboard needs 1–${MAX_SCENES} scenes` }, { status: 400 })
 
     const { data: suggestion } = await db

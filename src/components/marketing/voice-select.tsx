@@ -1,7 +1,7 @@
 'use client'
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { NARRATION_VOICES } from '@/lib/marketing/voices'
+import { NARRATOR_VOICES } from '@/lib/marketing/voices'
 
 /** Picks the narration voice (Kore by default). */
 export function VoiceSelect({ value, onChange, disabled }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
@@ -11,7 +11,7 @@ export function VoiceSelect({ value, onChange, disabled }: { value: string; onCh
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        {NARRATION_VOICES.map((v) => (
+        {NARRATOR_VOICES.map((v) => (
           <SelectItem key={v.id} value={v.id} className="text-xs">{v.label}</SelectItem>
         ))}
       </SelectContent>

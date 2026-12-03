@@ -14,7 +14,9 @@ import { createClient } from '@/lib/supabase/server'
 import { requireMarketingStaff } from '@/lib/marketing/staff-auth'
 import { geminiJson, GeminiError } from '@/lib/marketing/gemini'
 import { timepointsToSentences, sanitizeStoryboard, propForProduct, type Storyboard } from '@/lib/marketing/reel-styles'
-import { STORYBOARD_SYSTEM, STORYBOARD_SCHEMA, storyboardPrompt, type GeminiScene } from '@/lib/marketing/storyboard-prompt'
+import { DIRECTOR_RULES, STORYBOARD_SYSTEM, STORYBOARD_SCHEMA, pickSignature, storyboardPrompt, type GeminiScene } from '@/lib/marketing/storyboard-prompt'
+import { sanitizeShot } from '@/lib/marketing/shot-list'
+import { CAST } from '@/lib/marketing/cast'
 import { CREATIVE_STYLES, isCreativeStyle } from '@/lib/marketing/creative-styles'
 import { parseNarrationLanguage } from '@/lib/marketing/narration-language'
 
@@ -62,15 +64,20 @@ export async function POST(request: Request) {
     const styleKey: unknown = suggestion.creative_style
     const style = isCreativeStyle(styleKey) ? CREATIVE_STYLES[styleKey] : null
     const productProp = propForProduct(productName)
-    const prompt = storyboardPrompt({ sentences, language, idea, style, productName, productProp })
+    const nameOf = (id?: string) => CAST.find((c) => c.id === id)?.name ?? id
+    const prompt = storyboardPrompt({
+      sentences: sentences.map((s) => ({ text: s.text, ...(s.speaker ? { speaker: `${nameOf(s.speaker)} [${s.speaker}]` } : {}) })),
+      language, idea, style, productName, productProp, signature: pickSignature(),
+    })
 
     const result = await geminiJson<{ scenes: GeminiScene[] }>({
       feature: 'generate-storyboard',
-      system: STORYBOARD_SYSTEM,
+      system: `${STORYBOARD_SYSTEM}\n\n${DIRECTOR_RULES}`,
       prompt,
       schema: STORYBOARD_SCHEMA,
-      maxOutputTokens: 2500,
-      temperature: 0.8,
+      // A full shot list for up to 18 shots.
+      maxOutputTokens: 12000,
+      temperature: 0.95,
     })
 
     // One scene per sentence whatever Gemini returned; timing always comes
@@ -90,6 +97,8 @@ export async function POST(request: Request) {
         items: g.items,
         character: g.character && g.character !== 'none' ? { cast: g.character, pose: g.pose, mood: g.mood } : undefined,
         props: g.props,
+        speaker: s.speaker,
+        shot: g.shot,
       }
     })
     // Stamps on at most 2 scenes, never repeated (the prompt asks; this enforces).
@@ -101,8 +110,16 @@ export async function POST(request: Request) {
       else seenStamps.add(key)
     }
 
-    const storyboard: Storyboard | null = sanitizeStoryboard({ scenes: rawScenes, productName, productImageUrl })
+    const storyboard: Storyboard | null = sanitizeStoryboard({ scenes: rawScenes, productName, productImageUrl }, sanitizeShot)
     if (!storyboard) return NextResponse.json({ error: 'Gemini returned an unusable storyboard — try again' }, { status: 502 })
+    // A cast member speaking a line is always in that shot, talking, with a speech bubble.
+    for (const sc of storyboard.scenes) {
+      if (!sc.speaker || !sc.shot) continue
+      const c = sc.shot.cast.find((x) => x.cast === sc.speaker)
+      if (c) { if (['stand', 'walk_in', 'walk_out'].includes(c.action)) c.action = 'talk' }
+      else sc.shot.cast = [{ cast: sc.speaker, action: 'talk' as const, position: 'center' as const }, ...sc.shot.cast].slice(0, 3)
+      sc.shot.text = 'speech_bubble'
+    }
     const { error } = await db.from('content_suggestions').update({ reel_storyboard: storyboard }).eq('id', suggestion_id)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 

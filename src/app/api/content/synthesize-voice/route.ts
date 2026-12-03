@@ -26,10 +26,14 @@ import { createClient } from '@/lib/supabase/server'
 import { splitIntoCaptionChunks, splitIntoSentences, captionChunksToSsml } from '@/lib/marketing/captions'
 import { logAiUsage } from '@/lib/ai-usage-log'
 import { pronunciationSsml } from '@/lib/marketing/pronunciation'
-import { getNarrationVoice } from '@/lib/marketing/voices'
+import { castVoiceFor, getNarrationVoice, type NarrationVoice } from '@/lib/marketing/voices'
+import { hasCastLines, parseScriptLines, spokenText } from '@/lib/marketing/reel-script'
+import { CAST, type CastId } from '@/lib/marketing/cast'
 import { joinWav, parseWav, pcmSeconds } from '@/lib/marketing/wav'
 
-const MAX_VOICE_SCRIPT_CHARS = 1500
+// 2,000 chars ≈ 75 s of speech (animated reels). 300 × 2,000 = 600k chars/month,
+// inside the 1M free characters for each voice type.
+const MAX_VOICE_SCRIPT_CHARS = 2000
 const MAX_NARRATIONS_PER_MONTH = 300
 const TTS_URL = 'https://texttospeech.googleapis.com'
 
@@ -38,7 +42,7 @@ interface SynthesizedNarration {
   mime: string
   ext: string
   durationSeconds: number | null
-  voiceTimepoints: { text: string; start: number }[] | null
+  voiceTimepoints: { text: string; start: number; speaker?: CastId }[] | null
 }
 
 async function callTts(accessToken: string, version: 'v1' | 'v1beta1', body: Record<string, unknown>) {
@@ -117,6 +121,65 @@ async function synthesizeBySentence(accessToken: string, voiceId: string, script
   }
 }
 
+const escapeXml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;')
+
+/**
+ * Animated-reel scripts with cast lines ("Kuya Ben: …"): every line is
+ * synthesized on its own — the narrator's lines in the chosen voice, each
+ * cast member's in a second voice from the same family — and joined with a
+ * short pause. Each line's start time is exact; caption chunks inside a line
+ * are spread by length and carry who's speaking (for speech bubbles).
+ * Same characters as one request (names aren't spoken), so the free tier is unaffected.
+ */
+async function synthesizeMultiVoice(accessToken: string, narrator: NarrationVoice, script: string): Promise<SynthesizedNarration> {
+  const lines = parseScriptLines(script)
+  const voiceFor = (speaker: CastId | null) => {
+    if (!speaker) return { voice: narrator, pitch: 0 }
+    return castVoiceFor(narrator, CAST.find((c) => c.id === speaker)?.voice ?? 'other')
+  }
+  const synth = async (line: { speaker: CastId | null; text: string }) => {
+    const { voice, pitch } = voiceFor(line.speaker)
+    const data = await callTts(accessToken, 'v1', {
+      input: voice.kind === 'neural2' ? { ssml: `<speak>${pronunciationSsml(escapeXml(line.text))}</speak>` } : { text: line.text },
+      voice: { languageCode: voice.languageCode, name: voice.id },
+      audioConfig: { audioEncoding: 'LINEAR16', sampleRateHertz: 24000, ...(pitch ? { pitch } : {}) },
+    })
+    return parseWav(new Uint8Array(Buffer.from(data.audioContent!, 'base64')))
+  }
+  // A few at a time to stay well inside TTS rate limits.
+  const pieces: Awaited<ReturnType<typeof synth>>[] = []
+  for (let i = 0; i < lines.length; i += 4) pieces.push(...await Promise.all(lines.slice(i, i + 4).map(synth)))
+
+  const fmt = pieces[0]
+  const gap = (seconds: number) => ({ ...fmt, pcm: new Uint8Array(Math.round(seconds * fmt.sampleRate) * fmt.channels * (fmt.bitsPerSample / 8)) })
+  const joined: typeof pieces = []
+  const voiceTimepoints: { text: string; start: number; speaker?: CastId }[] = []
+  let cursor = 0
+  lines.forEach((line, i) => {
+    if (i > 0) {
+      // A slightly longer pause when the speaker changes, like a cut.
+      const pause = line.speaker !== lines[i - 1].speaker ? 0.35 : 0.18
+      joined.push(gap(pause)); cursor += pause
+    }
+    const length = pcmSeconds(pieces[i])
+    const chunks = splitIntoCaptionChunks(line.text)
+    const chars = chunks.reduce((s, c) => s + c.length, 0) || 1
+    let offset = 0
+    for (const text of chunks) {
+      voiceTimepoints.push({ text, start: Math.round((cursor + offset) * 1000) / 1000, ...(line.speaker ? { speaker: line.speaker } : {}) })
+      offset += (text.length / chars) * length
+    }
+    joined.push(pieces[i]); cursor += length
+  })
+  return {
+    audio: Buffer.from(joinWav(joined)),
+    mime: 'audio/wav',
+    ext: 'wav',
+    durationSeconds: Math.round(cursor * 100) / 100,
+    voiceTimepoints,
+  }
+}
+
 async function getGoogleAccessToken(): Promise<string> {
   const credentialsJson = process.env.GOOGLE_TTS_SERVICE_ACCOUNT_JSON
   if (!credentialsJson) {
@@ -169,9 +232,11 @@ export async function POST(request: Request) {
     // are each free up to 1M characters/month; capping script length and
     // narrations per month keeps the worst case (incl. SSML mark overhead)
     // around 70% of that.
-    if (suggestion.voice_script.length > MAX_VOICE_SCRIPT_CHARS) {
+    const multiVoice = hasCastLines(suggestion.voice_script)
+    const spoken = multiVoice ? spokenText(suggestion.voice_script) : suggestion.voice_script
+    if (spoken.length > MAX_VOICE_SCRIPT_CHARS) {
       return NextResponse.json(
-        { error: `Voice script is too long (${suggestion.voice_script.length} characters, max ${MAX_VOICE_SCRIPT_CHARS}). Shorten it first.` },
+        { error: `Voice script is too long (${spoken.length} characters, max ${MAX_VOICE_SCRIPT_CHARS}). Shorten it first.` },
         { status: 400 }
       )
     }
@@ -200,7 +265,9 @@ export async function POST(request: Request) {
 
     let narration: SynthesizedNarration
     try {
-      narration = voice.kind === 'chirp3hd'
+      narration = multiVoice
+        ? await synthesizeMultiVoice(accessToken, voice, suggestion.voice_script)
+        : voice.kind === 'chirp3hd'
         ? await synthesizeBySentence(accessToken, voice.id, suggestion.voice_script)
         : await synthesizeWithMarks(accessToken, voice.id, voice.languageCode, suggestion.voice_script)
     } catch (ttsErr: any) {
@@ -210,7 +277,7 @@ export async function POST(request: Request) {
         provider: 'google-tts',
         model: voice.id,
         status: /TTS 429/.test(ttsErr?.message ?? '') ? 'rate_limited' : 'error',
-        characters: suggestion.voice_script.length,
+        characters: spoken.length,
         error: String(ttsErr?.message ?? '').slice(0, 500),
       })
       return NextResponse.json({ error: 'Failed to synthesize narration — try again' }, { status: 502 })
@@ -220,7 +287,7 @@ export async function POST(request: Request) {
       provider: 'google-tts',
       model: voice.id,
       status: 'ok',
-      characters: suggestion.voice_script.length,
+      characters: spoken.length,
     })
     const { audio: mp3Buffer, voiceTimepoints } = narration
 

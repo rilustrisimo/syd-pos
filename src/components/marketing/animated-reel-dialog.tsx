@@ -1,8 +1,9 @@
 'use client'
 
-// Animated reel: storyboard (one scene per narration sentence) + style →
-// live preview in an iframe (the real template, driven by the narration) →
-// render to MP4 on GitHub Actions, which attaches it to the post.
+// Animated reel: script & voice (narrator + cast lines) → storyboard / shot
+// list (one shot per spoken line) + style → live preview in an iframe (the
+// real template, driven by the narration) → render to MP4 on the Mac worker
+// (or GitHub), which attaches it to the post.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -17,6 +18,8 @@ import {
   type ReelStyle, type SceneRole, type Storyboard, type StoryboardScene, type Pose, type Mood, type PropId,
 } from '@/lib/marketing/reel-styles'
 import { CAST, isCastId } from '@/lib/marketing/cast'
+import { AnimatedReelScript } from '@/components/marketing/animated-reel-script'
+import { CAMERA_MOVES, LOCATIONS, SHOT_SIZES, type Location, type Shot } from '@/lib/marketing/shot-list'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -136,13 +139,15 @@ export function AnimatedReelDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Clapperboard className="w-5 h-5" /> Animated Reel</DialogTitle>
           <DialogDescription>
-            One scene per narration sentence. Edit the on-screen text, pick a style, preview it with the voice, then render the MP4.
+            Write the script and make the narration, then the storyboard (a director&apos;s shot for every line). Pick a style — the 3D styles act out every shot — preview it with the voice, then render the MP4.
           </DialogDescription>
         </DialogHeader>
 
+        <AnimatedReelScript suggestion={suggestion} hasNarration={hasNarration} />
+
         {!hasNarration ? (
-          <p className="py-10 text-center text-muted-foreground">
-            Make the narration first (voice script → Synthesize). The animation is timed to it.
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            Make the narration above first — the animation is timed to it.
           </p>
         ) : (
           <div className="grid gap-6 md:grid-cols-[1fr_300px]">
@@ -169,8 +174,10 @@ export function AnimatedReelDialog({
                         </SelectContent>
                       </Select>
                       <span className="text-xs text-muted-foreground">at {scene.start.toFixed(1)}s</span>
+                      {scene.speaker && <Badge variant="secondary" className="text-[10px]">{CAST.find((c) => c.id === scene.speaker)?.name} speaks</Badge>}
                     </div>
                     <p className="text-xs text-muted-foreground italic">&ldquo;{scene.spoken}&rdquo;</p>
+                    {scene.shot && <ShotEditor shot={scene.shot} onChange={(shot) => updateScene(i, { shot })} />}
                     <div className="grid gap-2 sm:grid-cols-2">
                       <div className="space-y-1 sm:col-span-2">
                         <Label className="text-xs">Headline (1–4 words)</Label>
@@ -379,3 +386,40 @@ function GithubFallback({ jobId, createdAt }: { jobId: string; createdAt: string
     </div>
   )
 }
+
+const words = (id: string) => id.replace(/_/g, ' ')
+
+/** The director's shot for a scene: the note, what's in it, and quick changes to place and camera. */
+function ShotEditor({ shot, onChange }: { shot: Shot; onChange: (shot: Shot) => void }) {
+  const chips = [
+    `${words(shot.time)}${shot.weather !== 'clear' ? ` · ${words(shot.weather)}` : ''}`,
+    ...shot.cast.map((c) => `${CAST.find((m) => m.id === c.cast)?.name ?? c.cast}: ${words(c.action)}${c.target ? ` → ${words(c.target)}` : ''}`),
+    ...shot.props.map((p) => `${words(p.id)} (${words(p.placement)}${p.action !== 'none' ? `, ${words(p.action)}` : ''})`),
+    ...shot.effects.map((e) => `✨ ${words(e)}`),
+    `text: ${words(shot.text)}`,
+    `in: ${words(shot.transition)}`,
+  ]
+  return (
+    <div className="rounded-md bg-muted/50 p-2 space-y-1.5">
+      {shot.direction && <p className="text-xs"><span className="font-medium">Shot:</span> {shot.direction}</p>}
+      <div className="flex flex-wrap gap-1">
+        {chips.map((c, k) => <span key={k} className="rounded-full border bg-background px-2 py-0.5 text-[10px] text-muted-foreground">{c}</span>)}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <Select value={shot.location} onValueChange={(v) => onChange({ ...shot, location: v as Location })}>
+          <SelectTrigger className="h-7 w-44 text-xs" aria-label="Location"><SelectValue /></SelectTrigger>
+          <SelectContent>{(Object.keys(LOCATIONS) as Location[]).map((l) => <SelectItem key={l} value={l}>{words(l)}</SelectItem>)}</SelectContent>
+        </Select>
+        <Select value={shot.size} onValueChange={(v) => onChange({ ...shot, size: v as Shot['size'] })}>
+          <SelectTrigger className="h-7 w-36 text-xs" aria-label="Shot size"><SelectValue /></SelectTrigger>
+          <SelectContent>{SHOT_SIZES.map((x) => <SelectItem key={x} value={x}>{words(x)}</SelectItem>)}</SelectContent>
+        </Select>
+        <Select value={shot.move} onValueChange={(v) => onChange({ ...shot, move: v as Shot['move'] })}>
+          <SelectTrigger className="h-7 w-32 text-xs" aria-label="Camera move"><SelectValue /></SelectTrigger>
+          <SelectContent>{CAMERA_MOVES.map((x) => <SelectItem key={x} value={x}>{words(x)}</SelectItem>)}</SelectContent>
+        </Select>
+      </div>
+    </div>
+  )
+}
+

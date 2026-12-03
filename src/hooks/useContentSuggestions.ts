@@ -12,6 +12,8 @@ import type { Storyboard } from '@/lib/marketing/reel-styles'
 export interface VoiceTimepoint {
   text: string
   start: number
+  /** Cast member speaking this chunk (animated-reel scripts); absent = narrator. */
+  speaker?: string
 }
 
 export type SuggestionStatus = 'suggested' | 'approved' | 'rejected'
@@ -159,11 +161,12 @@ export function useUpdateContentSuggestionScript() {
 export function useGenerateVoiceScript() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, language }: { id: string; language?: string }) => {
+    // mode 'animated': a 45–75 s animated-reel script with cast lines (returns the treatment used).
+    mutationFn: async ({ id, language, mode }: { id: string; language?: string; mode?: 'animated' }) => {
       const res = await fetch('/api/content/generate-voice-script', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ suggestion_id: id, language }),
+        body: JSON.stringify({ suggestion_id: id, language, mode }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to generate voice script')
