@@ -36,7 +36,11 @@ export async function renderReel({ reel, audioPath, outPath, onProgress = () => 
   const total = Math.ceil(reel.durationSeconds * FPS)
   const t0 = Date.now()
   let done = 0
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
+  // Headless Chrome draws WebGL in software (SwiftShader) by default. On a Mac,
+  // use the real GPU through Metal — the 3D styles render several times faster.
+  // (GitHub's Linux runners have no GPU, so they keep the default.)
+  const gpuArgs = process.platform === 'darwin' && process.env.REEL_GPU !== '0' ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : []
+  const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}), args: gpuArgs })
   try {
     await Promise.all(Array.from({ length: workers }, async (_, w) => {
       const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } })

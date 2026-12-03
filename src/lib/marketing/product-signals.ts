@@ -125,6 +125,16 @@ export function buildProductDigest(data: ProductSignalsData): string {
     '\nPRODUCT SIGNALS (from the store database). Use these to choose WHAT each post is about. The numbers are for choosing only: never state stock levels, quantities sold, or prices in a post. Only feature in-stock products listed here; put the product code in product_code.',
   ]
 
+  // What actually sold most this past month: the core of product posts.
+  const topMonth = take(
+    [...inStock].filter((p) => p.sold_30d > 0).sort((a, b) => b.sold_30d * (0.6 + 0.4 * freshness(b)) - a.sold_30d * (0.6 + 0.4 * freshness(a))),
+    8, used,
+  )
+  if (topMonth.length) {
+    lines.push('TOP SELLERS THIS PAST MONTH (last 30 days) — base most product posts, stories and reels on these, spread across them:')
+    for (const p of topMonth) lines.push(line(p, 'top seller this month'))
+  }
+
   const trending = take(
     inStock
       .filter((p) => p.sold_30d >= 3 && p.sold_30d > p.sold_prior_30d * 1.3)
@@ -220,6 +230,22 @@ export async function productIdsByCode(supabase: SupabaseClient, codes: string[]
   const { data, error } = await (supabase as any).from('products').select('id, code').in('code', unique)
   if (error) throw new Error(error.message)
   return new Map((data ?? []).map((p: { id: string; code: string }) => [p.code, p.id]))
+}
+
+/** Names of the top sellers in the last 30 days (in stock), best first. */
+export function topSellerNames(data: ProductSignalsData, n = 12): string[] {
+  return data.products.filter((p) => p.stock_on_hand > 0 && p.sold_30d > 0).sort((a, b) => b.sold_30d - a.sold_30d).slice(0, n).map((p) => p.name)
+}
+
+/** The product section for a prompt plus the month's top sellers (for picking stories); empty when it can't load. */
+export async function loadProductContext(supabase: SupabaseClient): Promise<{ digest: string; topNames: string[] }> {
+  try {
+    const data = await loadProductSignals(supabase)
+    return { digest: buildProductDigest(data), topNames: topSellerNames(data) }
+  } catch (err) {
+    console.error('[product-signals]', err)
+    return { digest: '', topNames: [] }
+  }
 }
 
 /**

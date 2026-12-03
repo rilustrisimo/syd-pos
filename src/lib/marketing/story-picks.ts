@@ -4,7 +4,7 @@
 // when given, and the rest are spread over different audiences at random.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { inSeason, problemScore, type Problem } from '@/lib/marketing/problem-bank'
+import { inSeason, problemScore, productScore, PROBLEM_BANK, SCENES, type Problem, type Scene } from '@/lib/marketing/problem-bank'
 import { CAST, type CastId } from '@/lib/marketing/cast'
 import { MIX_ORDER, pickTopic, REEL_KINDS, topicKindRule, type ReelKind, type ReelKindChoice, type Topic } from '@/lib/marketing/topic-bank'
 
@@ -18,10 +18,12 @@ export interface StoryPick {
   kind?: ReelKind
 }
 
-// Each audience has one or two regular characters; stories alternate between them.
-const CAST_OPTIONS: Record<string, CastId[]> = { business_farm: ['ramon'], contractor: ['joy', 'mario'], family_build: ['ben', 'nena'], general: ['ben', 'nena'] }
-let castTurn = Math.floor(Math.random() * 2)
-const castFor = (audience: string): CastId => { const o = CAST_OPTIONS[audience] ?? ['ben']; return o[castTurn++ % o.length] }
+// Each kind of scenario has its regular characters; stories alternate between them.
+const CAST_BY_SCENE: Record<Scene, CastId[]> = {
+  home_fix: ['ben', 'nena'], renovation: ['nena', 'ben', 'mario'], business: ['nena', 'mario'], site: ['joy', 'mario'], farm: ['ramon'],
+}
+let castTurn = Math.floor(Math.random() * 3)
+const castFor = (p: Problem): CastId => { const o = CAST_BY_SCENE[p.scene] ?? ['ben']; return o[castTurn++ % o.length] }
 
 /** Problem ids used by ideas/posts in the last `days` (from "Story: … · problem <id>." notes). */
 export async function loadRecentProblemIds(supabase: SupabaseClient, days = 45): Promise<string[]> {
@@ -37,7 +39,7 @@ export async function loadRecentProblemIds(supabase: SupabaseClient, days = 45):
 
 const shuffle = <T,>(a: T[]) => a.map((x) => ({ x, r: Math.random() })).sort((p, q) => p.r - q.r).map((p) => p.x)
 
-export function pickStories(n: number, opts: { note?: string; recent?: string[]; month?: number } = {}): StoryPick[] {
+export function pickStories(n: number, opts: { note?: string; recent?: string[]; month?: number; topNames?: string[] } = {}): StoryPick[] {
   if (n <= 0) return []
   const recent = new Set(opts.recent ?? [])
   const fresh = inSeason(opts.month).filter((p) => !recent.has(p.id))
@@ -46,24 +48,33 @@ export function pickStories(n: number, opts: { note?: string; recent?: string[];
   const picks: StoryPick[] = []
   const used = new Set<string>()
   const note = opts.note?.trim()
+  const top = opts.topNames ?? []
+  // Scenes used lately (farm/fence stories kept coming back): those go last.
+  const recentScenes = new Set(PROBLEM_BANK.filter((p) => recent.has(p.id)).map((p) => p.scene))
 
   if (note) {
     const matching = pool.map((p) => ({ p, s: problemScore(p, note) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s || Math.random() - 0.5)
     if (matching.length === 0) picks.push({ problem: null, customTopic: note, cast: 'ben' })
     for (const { p } of matching) {
       if (picks.length >= n) break
-      picks.push({ problem: p, cast: castFor(p.audience) }); used.add(p.id)
+      picks.push({ problem: p, cast: castFor(p) }); used.add(p.id)
     }
   }
-  // Fill the rest at random, preferring audiences (and so characters) not used yet.
-  for (const p of shuffle(pool)) {
-    if (picks.length >= n) break
-    if (used.has(p.id)) continue
-    const cast = castFor(p.audience)
-    if (picks.some((k) => k.cast === cast) && pool.some((q) => !used.has(q.id) && !picks.some((k) => (CAST_OPTIONS[q.audience] ?? ['ben']).includes(k.cast)))) continue
-    picks.push({ problem: p, cast }); used.add(p.id)
+  // The rest: one scene at a time, a different scene for each pick, at most
+  // one farm story (none when a farm story ran recently), and problems that
+  // fit this month's top sellers first.
+  const sceneOrder: Scene[] = shuffle(SCENES.filter((sc) => sc !== 'farm')).sort((a, b) => Number(recentScenes.has(a)) - Number(recentScenes.has(b)))
+  if (!recentScenes.has('farm')) sceneOrder.push('farm')
+  const rank = (p: Problem) => productScore(p, top) * 2 + Math.random()
+  for (let round = 0; picks.length < n && round < 3; round++) {
+    for (const sc of sceneOrder) {
+      if (picks.length >= n) break
+      if (sc === 'farm' && picks.some((k) => k.problem?.scene === 'farm')) continue
+      if (round === 0 && picks.some((k) => k.problem?.scene === sc)) continue
+      const best = pool.filter((p) => p.scene === sc && !used.has(p.id)).sort((a, b) => rank(b) - rank(a))[0]
+      if (best) { picks.push({ problem: best, cast: castFor(best) }); used.add(best.id) }
+    }
   }
-  for (const p of shuffle(pool)) { if (picks.length >= n) break; if (!used.has(p.id)) { picks.push({ problem: p, cast: castFor(p.audience) }); used.add(p.id) } }
   return picks.slice(0, n)
 }
 
@@ -72,7 +83,7 @@ export function pickStories(n: number, opts: { note?: string; recent?: string[];
  * the topic kinds come from the topic bank; "mix" rotates through the types
  * (starting at a random one so a week doesn't always open the same way).
  */
-export function pickReels(n: number, choice: ReelKindChoice, opts: { note?: string; recent?: string[]; month?: number } = {}): StoryPick[] {
+export function pickReels(n: number, choice: ReelKindChoice, opts: { note?: string; recent?: string[]; month?: number; topNames?: string[] } = {}): StoryPick[] {
   if (n <= 0) return []
   const offset = Math.floor(Math.random() * MIX_ORDER.length)
   const kinds: ReelKind[] = Array.from({ length: n }, (_, i) => choice === 'mix' ? MIX_ORDER[(i + offset) % MIX_ORDER.length] : choice)

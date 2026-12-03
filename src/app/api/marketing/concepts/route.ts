@@ -14,7 +14,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireMarketingStaff } from '@/lib/marketing/staff-auth'
 import { buildDigest, loadInsights } from '@/lib/marketing/insights-data'
-import { loadProductDigest, productIdsByCode } from '@/lib/marketing/product-signals'
+import { loadProductContext, productIdsByCode } from '@/lib/marketing/product-signals'
 import { geminiJson, GeminiError } from '@/lib/marketing/gemini'
 import { toConceptCode } from '@/lib/marketing/concept-code'
 import { PLANNER_SYSTEM, conceptsSchema, conceptsPrompt, storyCount, type AdConcept, type ConceptKind } from '@/lib/marketing/planner-prompts'
@@ -49,20 +49,21 @@ export async function POST(request: Request) {
 
     // With a product picked, the concepts are about it; otherwise the
     // planner picks products from the store signals.
-    const [data, productDigest] = await Promise.all([
+    const [data, products] = await Promise.all([
       loadInsights(supabase as any),
-      body.source_product_id ? Promise.resolve('') : loadProductDigest(supabase as any),
+      body.source_product_id ? Promise.resolve({ digest: '', topNames: [] as string[] }) : loadProductContext(supabase as any),
     ])
+    const productDigest = products.digest
     const topic = body.topic?.trim().slice(0, 200) ?? ''
     const recent = await loadRecentProblemIds(supabase as any)
     const note = topic || productName || undefined
     const reelType = body.reel_type === 'none' ? null : isReelKindChoice(body.reel_type) ? body.reel_type : 'mix'
     const reels = reelType ? (kind === 'post' ? storyCount(count) : Math.max(1, Math.round(count / 4))) : 0
-    const picks = reelType ? pickReels(reels, reelType, { note, recent }) : []
+    const picks = reelType ? pickReels(reels, reelType, { note, recent, topNames: products.topNames }) : []
     const result = await geminiJson<{ concepts: AdConcept[] }>({
       feature: 'concepts',
       system: PLANNER_SYSTEM,
-      prompt: conceptsPrompt(buildDigest(data) + productDigest, { topic, productName, audiences, count, kind, language, story: { recent, note, picks } }),
+      prompt: conceptsPrompt(buildDigest(data) + productDigest, { topic, productName, audiences, count, kind, language, story: { recent, note, picks, topNames: products.topNames } }),
       schema: conceptsSchema(kind),
       maxOutputTokens: 9000,
     })

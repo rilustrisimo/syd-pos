@@ -38,7 +38,7 @@ export const AUDIENCE_BRIEFS: Record<ContentAudience, string> = {
   contractor:
     'Contractors and foremen: buy in bulk and repeatedly, care about getting one quick quote for a whole materials list, reliable supply, and delivery to the site.',
   business_farm:
-    'Small businesses and farms in Bukidnon: store fronts, piggery and poultry houses, warehouses, fences. Care about durable materials, getting everything from one supplier, and delivery to rural sites.',
+    'Small businesses and farms in Bukidnon: sari-sari stores and carinderias fixing up or expanding, rental units (paupahan) and boarding houses, store fronts, warehouses, as well as piggery and poultry houses. Care about durable materials, getting everything from one supplier, and delivery to the site.',
   family_build:
     'Families building or renovating a house, often funded by an OFW relative abroad and managed by family at home. Care about trust, clear quotes with no surprises, and knowing exactly what materials a project needs.',
   general: 'General local audience in and around Talakag, Bukidnon.',

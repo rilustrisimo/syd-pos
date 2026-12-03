@@ -16,7 +16,7 @@ import { createClient } from '@/lib/supabase/server'
 import { requireMarketingStaff } from '@/lib/marketing/staff-auth'
 import { bestTimesFrom, buildDigest, loadInsights } from '@/lib/marketing/insights-data'
 import { DAY_SHORT, formatHour, manilaToday } from '@/lib/marketing/best-times'
-import { loadProductDigest } from '@/lib/marketing/product-signals'
+import { loadProductContext } from '@/lib/marketing/product-signals'
 import { geminiJson, GeminiError } from '@/lib/marketing/gemini'
 import { PLANNER_SYSTEM, MAX_STORY_REELS, planSchema, planPrompt, storyReelDates, type PlannedPost } from '@/lib/marketing/planner-prompts'
 import { parseNarrationLanguage } from '@/lib/marketing/narration-language'
@@ -35,9 +35,9 @@ export async function POST(request: Request) {
     const { mode = 'today', note, language: rawLanguage, story_reels: rawStories, reel_type: rawType } = await request.json() as { mode?: 'today' | 'week'; note?: string; language?: string; story_reels?: number; reel_type?: string }
     const reelType = isReelKindChoice(rawType) ? rawType : 'problem_fix'
     const language = parseNarrationLanguage(rawLanguage)
-    const [data, productDigest, recent] = await Promise.all([loadInsights(supabase as any), loadProductDigest(supabase as any), loadRecentProblemIds(supabase as any)])
+    const [data, products, recent] = await Promise.all([loadInsights(supabase as any), loadProductContext(supabase as any), loadRecentProblemIds(supabase as any)])
     const best = bestTimesFrom(data)
-    const digest = buildDigest(data, best) + productDigest
+    const digest = buildDigest(data, best) + products.digest
 
     const start = new Date(`${manilaToday().date}T00:00:00Z`).getTime()
     const dates = Array.from({ length: mode === 'week' ? 7 : 1 }, (_, i) => new Date(start + i * 86400000).toISOString().slice(0, 10))
@@ -47,13 +47,13 @@ export async function POST(request: Request) {
     const otherDates = dates.filter((d) => !storyDates.includes(d))
     // Problems + characters chosen up front: skips recent ones, follows the note.
     const cleanNote = note?.trim().slice(0, 300) || undefined
-    const picks = pickReels(storyReels, reelType, { note: cleanNote, recent })
+    const picks = pickReels(storyReels, reelType, { note: cleanNote, recent, topNames: products.topNames })
     const styles: string[] = [...new Set(picks.map((p) => REEL_KINDS[p.kind ?? 'problem_fix'].style))]
 
     const plan = await geminiJson<{ posts?: PlannedPost[]; story_reels?: PlannedPost[] }>({
       feature: 'plan',
       system: PLANNER_SYSTEM,
-      prompt: planPrompt(digest, dates, cleanNote, language, storyDates, { recent, note: cleanNote, picks }),
+      prompt: planPrompt(digest, dates, cleanNote, language, storyDates, { recent, note: cleanNote, picks, topNames: products.topNames }),
       schema: planSchema(storyDates, otherDates, styles.length ? styles : ['story']),
       maxOutputTokens: mode === 'week' ? 9000 : 2500,
     })

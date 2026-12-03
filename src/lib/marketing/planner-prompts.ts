@@ -20,6 +20,8 @@ export interface StoryOptions {
   note?: string
   /** Server-picked problem + character per required story (see story-picks.ts). */
   picks?: StoryPick[]
+  /** This month's top-selling product names (stories that use them come first). */
+  topNames?: string[]
 }
 
 /** Story posts: the recurring cast + this season's problem bank (built per request, shuffled). */
@@ -30,10 +32,11 @@ function storyContext(story: StoryOptions = {}): string {
     castBrief(),
     '',
     'PROBLEM BANK — real local problems with the wrong fix people try and the right fix (a starting point, not the only options; pick products from PRODUCT SIGNALS that match the right fix):',
-    problemsForPrompt({ recent: story.recent, note }),
+    problemsForPrompt({ recent: story.recent, note, topNames: story.topNames }),
     story.recent?.length ? `RECENTLY USED problems — do NOT use these again: ${story.recent.join(', ')}.` : '',
     note ? `OWNER'S NOTE / TOPIC: "${note}". Story posts must be about this: use the matching PROBLEM BANK problem, or write a NEW realistic local problem about it (give it a short new slug as problem_id).` : '',
     'Variety: never use the same problem twice in one plan, and you may write a NEW common local problem (new short slug as problem_id) whenever it fits the products or the season better than the bank.',
+    'SCENARIOS: spread posts across house repairs and fixes, home renovations (kitchen, bathroom, extra room, second floor, repainting, ceiling, carport), store and small-business fixes and expansions (sari-sari store, carinderia, rental units, warehouse, awnings, shelving, lighting), construction sites, and farms. At most ONE farm, pig pen, poultry or fencing post per plan or batch unless the owner\'s note asks for it.',
     '',
     topicContext(story.recent),
   ].filter(Boolean).join('\n')

@@ -1,0 +1,345 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Studio 3D (prototype)</title>
+<!--
+  PROTOTYPE of the "Studio 3D" explainer look: one continuous, realistic 3D
+  scene (studio reflections, depth of field, bloom), the camera gliding
+  between beats, spec cards and a step pill, captions that light up word by
+  word. Hard-coded story for now: "Ang 5 layers ng bubong na hindi
+  tumutulo" (~16 s). Same contract as the other templates: window.seek(t),
+  window.play(audio), <html data-ready="1">.
+-->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;800&family=JetBrains+Mono:wght@500;700&display=block" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/geometries/RoundedBoxGeometry.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/shaders/BokehShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/MaskPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/BokehPass.js"></script>
+<style>
+  html, body { margin:0; width:1080px; height:1920px; overflow:hidden; background:#0d0e10; }
+  #gl { position:absolute; inset:0; width:1080px; height:1920px; }
+  #ui { position:absolute; inset:0; pointer-events:none; font-family:Inter, Arial, sans-serif; }
+  .caption { position:absolute; left:70px; right:70px; top:150px; text-align:center; font-weight:600; font-size:70px; line-height:1.12; letter-spacing:-1px; }
+  .caption .w { color:rgba(255,255,255,.28); }
+  .caption .w.on { color:#fff; }
+  .caption .w.key { position:relative; color:#fff; font-weight:800; padding:0 10px; }
+  .caption .w.key::before { content:''; position:absolute; inset:-4px -2px; border:3px solid #4c8dff; background:rgba(76,141,255,.16); opacity:var(--k,0); }
+  .caption .w.key i { position:absolute; width:14px; height:14px; background:#fff; border:3px solid #4c8dff; border-radius:50%; opacity:var(--k,0); }
+  .pill { position:absolute; left:50%; top:430px; transform:translateX(-50%); display:flex; align-items:center; gap:18px; padding:14px 30px; border-radius:999px; background:rgba(20,22,26,.86); border:2px solid rgba(255,255,255,.08);
+          font:700 30px 'JetBrains Mono', monospace; color:#cfd3da; letter-spacing:3px; }
+  .pill b { color:#ffc53d; }
+  .pill .bars { display:flex; gap:8px; } .pill .bars span { width:30px; height:7px; border-radius:4px; background:#3a3e46; } .pill .bars span.on { background:#ffc53d; }
+  .card { position:absolute; min-width:260px; padding:18px 24px; border-radius:18px; background:rgba(18,20,24,.92); border:2px solid rgba(255,255,255,.1); box-shadow:0 20px 50px rgba(0,0,0,.5);
+          font-family:'JetBrains Mono', monospace; color:#e9ecf1; transform-origin:left center; }
+  .card .k { font-size:24px; letter-spacing:3px; color:#8d95a3; }
+  .card .v { font-size:44px; font-weight:700; margin-top:4px; }
+  .card .s { font-size:26px; color:#aeb5c1; margin-top:2px; }
+  .card.red .v { color:#ff5a5f; } .card.green .v { color:#3ddc84; }
+  .card .bar { height:8px; border-radius:4px; background:#2a2d33; margin-top:12px; overflow:hidden; } .card .bar i { display:block; height:100%; border-radius:4px; }
+  .card.red .bar i { background:#ff5a5f; } .card.green .bar i { background:#3ddc84; }
+  .leader { position:absolute; height:2px; background:rgba(255,255,255,.45); transform-origin:left center; }
+  .dot { position:absolute; width:14px; height:14px; margin:-7px; border-radius:50%; background:#fff; box-shadow:0 0 14px #fff; }
+  .logo { position:absolute; left:50px; top:54px; height:56px; opacity:.9; filter:brightness(0) invert(1); }
+  .cta { position:absolute; left:0; right:0; top:1620px; text-align:center; font:600 46px Inter, Arial; color:#fff; }
+  .cta b { color:#ffc53d; }
+  .vignette { position:absolute; inset:0; background:radial-gradient(ellipse at 50% 55%, transparent 55%, rgba(0,0,0,.55) 100%); }
+</style>
+</head>
+<body>
+<canvas id="gl" width="1080" height="1920"></canvas>
+<div id="ui"></div>
+<script>
+(function () {
+  const W = 1080, H = 1920
+  const data = window.REEL || {}
+  const DUR = 16.4
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
+  const lerp = (a, b, k) => a + (b - a) * k
+  const ease = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2 }
+  const easeOut = (x) => 1 - Math.pow(1 - clamp(x), 3)
+  const back = (x) => { x = clamp(x); const c = 1.6; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2) }
+  const win = (t, a, b) => clamp((t - a) / (b - a))
+
+  // ── Renderer: physically based, studio reflections, soft shadows ───────
+  const canvas = document.getElementById('gl')
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true })
+  renderer.setPixelRatio(1); renderer.setSize(W, H, false)
+  renderer.outputEncoding = THREE.sRGBEncoding
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  renderer.physicallyCorrectLights = true
+  const scene = new THREE.Scene()
+  // Colours are linear with sRGB output: convert so the backdrop really is near-black.
+  const BG = new THREE.Color(0x0b0c0e).convertSRGBToLinear()
+  scene.background = BG
+  scene.fog = new THREE.Fog(BG, 9, 22)
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture
+  const key = new THREE.DirectionalLight(0xffffff, 2.4); key.position.set(-4, 9, 6); key.castShadow = true
+  key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 }); key.shadow.bias = -0.0005; key.shadow.radius = 4
+  scene.add(key)
+  const rim = new THREE.DirectionalLight(0x9ec3ff, 1.4); rim.position.set(5, 3, -6); scene.add(rim)
+  scene.add(new THREE.HemisphereLight(0x8a96aa, 0x111214, 0.35))
+
+  // floor: dark, slightly glossy, fading into the fog
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 64), new THREE.MeshStandardMaterial({ color: 0x0e0f11, roughness: 0.7, metalness: 0.2, envMapIntensity: 0.15 }))
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor)
+
+  // ── Materials ───────────────────────────────────────────────────────────
+  const M = {
+    sheetRed: new THREE.MeshPhysicalMaterial({ color: 0xb3261e, metalness: 0.55, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.2, side: THREE.DoubleSide }),
+    sheetRed2: new THREE.MeshPhysicalMaterial({ color: 0x9c2019, metalness: 0.55, roughness: 0.34, clearcoat: 0.8, clearcoatRoughness: 0.2, side: THREE.DoubleSide }),
+    rust: new THREE.MeshStandardMaterial({ color: 0x4a2818, metalness: 0.1, roughness: 0.95, side: THREE.DoubleSide }),
+    steel: new THREE.MeshStandardMaterial({ color: 0xb9c0c8, metalness: 0.9, roughness: 0.28 }),
+    zinc: new THREE.MeshStandardMaterial({ color: 0x8f989f, metalness: 0.9, roughness: 0.38 }),
+    rubber: new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0, roughness: 0.6 }),
+    sealant: new THREE.MeshPhysicalMaterial({ color: 0xe9ecef, metalness: 0, roughness: 0.25, clearcoat: 1 }),
+    plastic: new THREE.MeshStandardMaterial({ color: 0x8d97a3, metalness: 0.1, roughness: 0.6, transparent: true, opacity: 0.55 }),
+  }
+
+  // ── Models ──────────────────────────────────────────────────────────────
+  const WAVES = 8, SHEET_W = 2.6, SHEET_L = 3.4, AMP = 0.07, THICK = 0.012
+  const SEAT = 0.9 + AMP + THICK // sheet height where its valleys sit on top of the purlins
+  /** Corrugated sheet: a top and an underside wave surface (no end caps, which triangulate badly). */
+  function sheet(mat) {
+    const g = new THREE.Group()
+    ;[0, -THICK].forEach((dy, n) => {
+      const geo = new THREE.PlaneGeometry(SHEET_W, SHEET_L, WAVES * 24, 1)
+      geo.rotateX(-Math.PI / 2)
+      const p = geo.attributes.position
+      for (let i = 0; i < p.count; i++) p.setY(i, Math.sin(((p.getX(i) / SHEET_W) + 0.5) * WAVES * Math.PI * 2) * AMP + dy)
+      geo.computeVertexNormals()
+      const m = new THREE.Mesh(geo, n ? mat.clone() : mat); m.castShadow = true; m.receiveShadow = true
+      if (n) { m.material.color.multiplyScalar(0.55) }
+      g.add(m)
+    })
+    return g
+  }
+  const crestX = (k) => ((k + 0.25) / WAVES - 0.5) * SHEET_W // x of wave crest k
+  /** C-purlin: the C profile extruded across the roof. */
+  function purlin() {
+    const s = new THREE.Shape(), w = 0.1, h = 0.2, t = 0.012, lip = 0.03
+    s.moveTo(0, 0); s.lineTo(w, 0); s.lineTo(w, lip); s.lineTo(w - t, lip); s.lineTo(w - t, t); s.lineTo(t, t); s.lineTo(t, h - t); s.lineTo(w - t, h - t); s.lineTo(w - t, h - lip); s.lineTo(w, h - lip); s.lineTo(w, h); s.lineTo(0, h); s.closePath()
+    const geo = new THREE.ExtrudeGeometry(s, { depth: 3.2, bevelEnabled: false }); geo.translate(-w / 2, -h, -1.6); geo.rotateY(Math.PI / 2)
+    const m = new THREE.Mesh(geo, M.zinc); m.castShadow = true; m.receiveShadow = true
+    return m
+  }
+  function screw() {
+    const g = new THREE.Group()
+    const washer = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.014, 24), M.rubber); g.add(washer)
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.042, 0.012, 24), M.steel); cap.position.y = 0.012; g.add(cap)
+    const hex = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.035, 6), M.steel); hex.position.y = 0.035; g.add(hex)
+    const shank = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.006, 0.12, 10), M.steel); shank.position.y = -0.06; g.add(shank)
+    g.traverse((o) => { if (o.isMesh) o.castShadow = true })
+    return g
+  }
+
+  const roof = new THREE.Group(); scene.add(roof)
+  roof.rotation.x = -0.18 // a gentle pitch, like a real roof
+  const purlins = [-1.1, 0, 1.1].map((z) => { const p = purlin(); p.position.set(0, 0.9, z); roof.add(p); return p })
+  const sheetA = sheet(M.sheetRed); sheetA.position.set(-0.62, SEAT, 0); roof.add(sheetA)
+  const sheetB = sheet(M.sheetRed2); sheetB.position.set(0.62 + 0.04, SEAT + 0.016, 0); roof.add(sheetB)
+  // overlap zone: sheet B laps over A by one wave (between their edges)
+  const screws = []
+  for (const z of [-1.1, 0, 1.1]) for (const k of [1, 3, 5, 7]) { const s = screw(); s.userData.home = new THREE.Vector3(crestX(k) - 0.62, SEAT + AMP + 0.008, z); roof.add(s); screws.push(s) }
+  for (const z of [-1.1, 0, 1.1]) for (const k of [0, 2, 4, 6]) { const s = screw(); s.userData.home = new THREE.Vector3(crestX(k) + 0.66, SEAT + 0.016 + AMP + 0.008, z); roof.add(s); screws.push(s) }
+  // sealant bead along the lap
+  const lapX = 0.66 - SHEET_W / 2 + 0.02
+  const bead = new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(new THREE.Vector3(lapX, SEAT + 0.02 + AMP * 0.2, -1.65), new THREE.Vector3(lapX, SEAT + 0.02 + AMP * 0.2, 1.65)), 40, 0.022, 10), M.sealant)
+  bead.castShadow = true; roof.add(bead)
+  // the old rusty patch job for the hook (plastic + rusty sheet)
+  const old = new THREE.Group(); scene.add(old)
+  const rusty = sheet(M.rust); rusty.position.set(0, SEAT, 0); rusty.rotation.x = -0.18; old.add(rusty)
+  const tarp = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.2, 20, 20), M.plastic); { const p = tarp.geometry.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 6) * 0.03 + Math.cos(p.getY(i) * 5) * 0.03) } tarp.geometry.computeVertexNormals()
+  tarp.rotation.x = -Math.PI / 2 - 0.18; tarp.position.set(0.3, 1.08, 0.2); old.add(tarp)
+
+  // rain: streaks that fall and stop on the roof (or pass through the leaks in the hook)
+  const N = 420, rainPos = new Float32Array(N * 6), seeds = []
+  for (let i = 0; i < N; i++) seeds.push([Math.sin(i * 12.9898) * 43758.5453 % 1, Math.sin(i * 78.233) * 12345.678 % 1, Math.sin(i * 39.425) * 24634.6345 % 1].map((v) => Math.abs(v)))
+  const rainGeo = new THREE.BufferGeometry(); rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3))
+  const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0xbfd8ff, transparent: true, opacity: 0.55 })); scene.add(rain)
+  const drops = Array.from({ length: 10 }, () => { const d = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 10), new THREE.MeshPhysicalMaterial({ color: 0x8ec5ff, roughness: 0.05, transmission: 0.6, thickness: 0.2 })); scene.add(d); return d })
+
+  // ── Post-processing: depth of field + soft glow ─────────────────────────
+  const camera = new THREE.PerspectiveCamera(34, W / H, 0.1, 80)
+  const composer = new THREE.EffectComposer(renderer)
+  composer.setPixelRatio(1); composer.setSize(W, H)
+  composer.addPass(new THREE.RenderPass(scene, camera))
+  const bokeh = new THREE.BokehPass(scene, camera, { focus: 6, aperture: 0.0018, maxblur: 0.008, width: W, height: H })
+  composer.addPass(bokeh)
+  composer.addPass(new THREE.UnrealBloomPass(new THREE.Vector2(W, H), 0.35, 0.6, 0.88))
+
+  // ── Beats (the story) ───────────────────────────────────────────────────
+  // Each beat: time range, caption (key word boxed), the step it shows.
+  const BEATS = [
+    { t: [0, 2.6], text: 'Bakit tumutulo pa rin ang bubong mo?', key: 'tumutulo', step: 0 },
+    { t: [2.6, 5.0], text: 'Layer 1: matibay na C-purlin bilang frame.', key: 'C-purlin', step: 1 },
+    { t: [5.0, 7.6], text: 'Layer 2: pre-painted G.I. sheet.', key: 'G.I. sheet', step: 2 },
+    { t: [7.6, 9.9], text: 'Layer 3: tamang overlap ng bawat sheet.', key: 'overlap', step: 3 },
+    { t: [9.9, 12.3], text: 'Layer 4: roofing screw sa itaas ng alon.', key: 'roofing screw', step: 4 },
+    { t: [12.3, 14.3], text: 'Layer 5: sealant sa dugtungan.', key: 'sealant', step: 5 },
+    { t: [14.3, DUR], text: 'Limang layer. Wala nang tulo.', key: 'Wala', step: 5 },
+  ]
+  const ui = document.getElementById('ui')
+  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e }
+  ui.appendChild(el('div', 'vignette'))
+  if (data.logoUrl !== null) { const l = el('img', 'logo'); l.src = data.logoUrl || '../syd-logo.svg'; ui.appendChild(l) }
+  const caption = el('div', 'caption'); ui.appendChild(caption)
+  const capEls = BEATS.map((b) => {
+    const box = el('div'); box.style.display = 'none'
+    const words = b.text.split(' ')
+    const keyWords = b.key.split(' ')
+    words.forEach((w, i) => {
+      const isKey = keyWords.some((k) => w.replace(/[.,:?!]/g, '') === k.replace(/[.,:?!]/g, ''))
+      const s = el('span', 'w' + (isKey ? ' key' : ''), w + (isKey ? '<i style="left:-9px;top:-9px"></i><i style="right:-9px;bottom:-9px"></i>' : ''))
+      box.appendChild(s); box.appendChild(document.createTextNode(' '))
+    })
+    caption.appendChild(box)
+    return { box, words: [...box.querySelectorAll('.w')] }
+  })
+  const pill = el('div', 'pill', `LAYER <b>1</b> / 5 <div class="bars">${'<span></span>'.repeat(5)}</div>`); ui.appendChild(pill)
+  const pillNum = pill.querySelector('b'), pillBars = [...pill.querySelectorAll('.bars span')]
+  const card = (cls, k, v, s, bar) => { const c = el('div', 'card ' + cls, `<div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}${bar != null ? `<div class="bar"><i style="width:${bar}%"></i></div>` : ''}`); ui.appendChild(c); return c }
+  const cards = {
+    leak: card('red', 'LEAK RISK', 'HIGH', 'plastic + old yero', 92),
+    purlin: card('', 'FRAME', 'C-purlin', 'galvanized steel'),
+    sheet: card('', 'ROOF SHEET', 'Pre-painted G.I.', 'lower gauge = thicker'),
+    overlap: card('', 'OVERLAP', 'Tamang lapat', 'sheet over sheet'),
+    screw: card('', 'ROOFING SCREW', 'with rubber washer', 'on the crest, not the valley'),
+    sealant: card('', 'SEALANT', 'Sa dugtungan', 'seals the laps'),
+    safe: card('green', 'LEAK RISK', 'LOW', 'all 5 layers', 6),
+  }
+  const leaders = {}; ['purlin', 'sheet', 'overlap', 'screw', 'sealant'].forEach((k) => { leaders[k] = { line: el('div', 'leader'), dot: el('div', 'dot') }; ui.appendChild(leaders[k].line); ui.appendChild(leaders[k].dot) })
+  const cta = el('div', 'cta', `Kumpletong roofing sa <b>SYD</b> · ${(data.cta && data.cta.site) || 'sydconstruct.com'}`); ui.appendChild(cta)
+
+  // Card at screen position (x, y), pointing at a 3D anchor with a leader line.
+  const tmp = new THREE.Vector3()
+  function showCard(c, p, x, y, anchor, lead) {
+    c.style.left = x + 'px'; c.style.top = y + 'px'
+    c.style.opacity = String(clamp(p * 1.4)); c.style.transform = `scale(${0.85 + 0.15 * easeOut(p)}) translateY(${(1 - easeOut(p)) * 30}px)`
+    if (!lead) return
+    if (!anchor || p <= 0) { lead.line.style.opacity = '0'; lead.dot.style.opacity = '0'; return }
+    anchor.getWorldPosition ? anchor.getWorldPosition(tmp) : tmp.copy(anchor)
+    tmp.project(camera)
+    const ax = (tmp.x + 1) / 2 * W, ay = (1 - tmp.y) / 2 * H
+    const cx = x < ax ? x + c.offsetWidth : x, cy = y + c.offsetHeight / 2
+    const len = Math.hypot(ax - cx, ay - cy) * easeOut(p)
+    lead.line.style.left = cx + 'px'; lead.line.style.top = cy + 'px'; lead.line.style.width = len + 'px'
+    lead.line.style.transform = `rotate(${Math.atan2(ay - cy, ax - cx)}rad)`; lead.line.style.opacity = String(clamp(p * 1.4))
+    lead.dot.style.left = ax + 'px'; lead.dot.style.top = ay + 'px'; lead.dot.style.opacity = String(clamp((p - 0.5) * 2))
+  }
+  const anchors = {
+    purlin: new THREE.Object3D(), sheet: new THREE.Object3D(), overlap: new THREE.Object3D(), screw: new THREE.Object3D(), sealant: new THREE.Object3D(),
+  }
+  anchors.purlin.position.set(1.3, 0.8, 1.1); anchors.sheet.position.set(-1.2, 1.0, 0.9); anchors.overlap.position.set(lapX, 1.0, 1.2); anchors.screw.position.set(crestX(3) - 0.62, 1.0, 1.1); anchors.sealant.position.set(lapX, 1.0, 0.2)
+  Object.values(anchors).forEach((a) => roof.add(a))
+
+  // ── Camera path: keyframes per beat, smoothly blended ───────────────────
+  // Product-shot framing: the roof sits small in the middle with dark space around it.
+  const CAM = [
+    { t: 0, pos: [5.6, 5.2, 8.6], look: [0, 0.9, 0] },
+    { t: 2.6, pos: [4.6, 3.6, 8.8], look: [0, 0.6, 0] },
+    { t: 5.0, pos: [-3.8, 5.6, 8.4], look: [0, 0.9, 0] },
+    { t: 7.6, pos: [3.4, 3.6, 6.4], look: [0.2, 0.95, 0.3] },
+    { t: 9.9, pos: [-1.6, 3.4, 5.0], look: [-0.2, 0.95, 0.4] },
+    { t: 12.3, pos: [2.6, 3.8, 5.2], look: [0.1, 0.95, 0.2] },
+    { t: 14.3, pos: [6.2, 3.6, 9.8], look: [0, 1.1, 0] },
+    { t: DUR, pos: [5.4, 3.2, 9.2], look: [0, 1.1, 0] },
+  ]
+  function cameraAt(t) {
+    let i = CAM.findIndex((c) => t < c.t); if (i <= 0) i = i === 0 ? 1 : CAM.length - 1
+    const a = CAM[i - 1], b = CAM[i], k = ease((t - a.t) / (b.t - a.t))
+    camera.position.set(lerp(a.pos[0], b.pos[0], k), lerp(a.pos[1], b.pos[1], k), lerp(a.pos[2], b.pos[2], k))
+    const lk = [0, 1, 2].map((n) => lerp(a.look[n], b.look[n], k))
+    camera.lookAt(lk[0], lk[1], lk[2])
+    bokeh.uniforms.focus.value = camera.position.distanceTo(new THREE.Vector3(...lk))
+  }
+
+  // ── seek(t) ─────────────────────────────────────────────────────────────
+  window.seek = function (t) {
+    t = clamp(t, 0, DUR)
+    const bi = Math.max(0, BEATS.findIndex((b) => t < b.t[1])), beat = BEATS[bi < 0 ? BEATS.length - 1 : bi]
+
+    // Hook: the old patched roof in the rain; then it sinks away and the layers build up.
+    const hookOut = easeOut(win(t, 2.3, 3.2))
+    old.position.y = -hookOut * 2.5; old.visible = hookOut < 1
+    // Layer 1: purlins rise into place one by one.
+    purlins.forEach((p, n) => { const k = back(win(t, 2.8 + n * 0.2, 3.6 + n * 0.2)); p.position.y = 0.9 - (1 - k) * 2.2; p.visible = t > 2.7 })
+    // Layer 2: sheet A drops onto the purlins.  Layer 3: sheet B slides in over it.
+    const ka = easeOut(win(t, 5.2, 6.4)); sheetA.position.y = SEAT + (1 - ka) * 2.4; sheetA.visible = t > 5.1
+    const kb = easeOut(win(t, 7.8, 8.9)); sheetB.position.x = 0.66 + (1 - kb) * 3.2; sheetB.visible = t > 7.7
+    // Layer 4: screws drop onto the crests, a few at a time.
+    screws.forEach((s, n) => { const k = easeOut(win(t, 10.1 + (n % 12) * 0.08, 10.5 + (n % 12) * 0.08)); s.position.copy(s.userData.home); s.position.y += (1 - k) * 1.2; s.visible = t > 10.05 })
+    // Layer 5: sealant bead draws along the lap.
+    const ks = win(t, 12.5, 13.6); bead.visible = ks > 0; bead.scale.set(1, 1, Math.max(0.001, ks)); bead.position.z = (1 - ks) * -1.65
+    // Recap: explode the layers apart, then settle.
+    // Exploded stack, bottom to top: purlins, sheet, lapping sheet, sealant, screws.
+    const ex = easeOut(win(t, 14.4, 15.4))
+    purlins.forEach((p) => { p.position.y -= ex * 0.7 })
+    sheetA.position.y -= ex * 0.2; sheetB.position.y += ex * 0.25; bead.position.y = ex * 0.55; screws.forEach((s) => { s.position.y += ex * 0.85 })
+
+    // Rain: falls everywhere; in the hook some drops get through the patch.
+    const roofTop = 1.05
+    for (let i = 0; i < N; i++) {
+      const [sx, sy, sz] = seeds[i]
+      const x = (sx - 0.5) * 7, z = (sz - 0.5) * 6
+      const fall = ((t * 7 + sy * 7) % 7)
+      let y = 6.5 - fall
+      const overRoof = Math.abs(x) < 1.95 && Math.abs(z) < 1.7
+      const blocked = overRoof && (t > 6.4 || t < 2.4)
+      if (blocked && y < roofTop) y = roofTop + ((fall * 3) % 0.15)
+      rainPos.set([x, y, z, x - 0.02, y + 0.28, z], i * 6)
+    }
+    rainGeo.attributes.position.needsUpdate = true
+    rain.material.opacity = 0.55 * (1 - win(t, 14.3, 15.2) * 0.7)
+    drops.forEach((d, n) => { const k = ((t * 0.9 + n / drops.length) % 1); d.visible = t < 2.6; d.position.set(-0.6 + (n % 5) * 0.32, 0.85 - k * 0.85, -0.2 + Math.floor(n / 5) * 0.5); d.scale.setScalar(1 - k * 0.4) })
+
+    cameraAt(t)
+    key.intensity = 2.4 + (t > 14.3 ? 0.6 * win(t, 14.3, 15) : 0)
+
+    // Caption: words light up as they're "spoken"; key word gets its selection box.
+    capEls.forEach((c, n) => { c.box.style.display = BEATS[n] === beat ? '' : 'none' })
+    const cur = capEls[BEATS.indexOf(beat)], k = win(t, beat.t[0] + 0.05, beat.t[1] - 0.35)
+    cur.words.forEach((w, n) => {
+      const on = k * cur.words.length > n
+      w.classList.toggle('on', on)
+      if (w.classList.contains('key')) w.style.setProperty('--k', on ? String(clamp((k * cur.words.length - n) * 2)) : '0')
+    })
+    // Step pill.
+    pill.style.opacity = String(beat.step ? 1 : 0)
+    pillNum.textContent = String(beat.step || 1)
+    pillBars.forEach((b, n) => b.classList.toggle('on', n < beat.step))
+    // Cards (with leader lines to the part they describe).
+    const pin = (from, to) => clamp(win(t, from, from + 0.45)) * (1 - win(t, to - 0.3, to))
+    showCard(cards.leak, pin(0.6, 2.6), 600, 640)
+    showCard(cards.purlin, pin(3.4, 5.0), 600, 1360, anchors.purlin, leaders.purlin)
+    showCard(cards.sheet, pin(6.0, 7.6), 80, 640, anchors.sheet, leaders.sheet)
+    showCard(cards.overlap, pin(8.6, 9.9), 620, 600, anchors.overlap, leaders.overlap)
+    showCard(cards.screw, pin(10.6, 12.3), 90, 1380, anchors.screw, leaders.screw)
+    showCard(cards.sealant, pin(12.9, 14.3), 600, 620, anchors.sealant, leaders.sealant)
+    showCard(cards.safe, pin(14.7, DUR + 1), 600, 640)
+    cta.style.opacity = String(easeOut(win(t, 15.0, 15.6)))
+
+    composer.render()
+  }
+
+  window.play = function (audio) {
+    let raf; const start = performance.now()
+    const tick = () => { const t = audio && !audio.paused ? audio.currentTime : (performance.now() - start) / 1000; window.seek(Math.min(t, DUR)); if (t < DUR) raf = requestAnimationFrame(tick) }
+    raf = requestAnimationFrame(tick); return () => cancelAnimationFrame(raf)
+  }
+  Promise.all([document.fonts.load('600 70px Inter'), document.fonts.load('800 70px Inter'), document.fonts.load('700 30px "JetBrains Mono"')]).catch(() => {})
+    .then(() => { window.seek(0); document.documentElement.dataset.ready = '1' })
+})()
+</script>
+</body>
+</html>
