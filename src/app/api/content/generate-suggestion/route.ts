@@ -203,7 +203,11 @@ export async function POST(request: Request) {
         const story = idea.description?.match(/Story:\s*([^.]+)\./)?.[1]
         if (story) {
           storyNote = `Story: ${story.trim()}.`
-          briefParts.push(`This is a story post (${story}). Keep the same character and the problem → wrong fix → right fix → result beats in both the script and the caption, in the same tone.`)
+          // Topic reels (educational / history / did-you-know) carry a topic id instead of a problem.
+          const topicKind = story.match(/problem (edu|his|info)-/)?.[1]
+          briefParts.push(topicKind
+            ? `This is a ${{ edu: 'educational explainer', his: 'history', info: 'did-you-know / myth vs fact' }[topicKind]} post hosted by a cast member (${story}). Keep the same host and teach it with its own beats, in both the script and the caption; state only facts already in the idea.`
+            : `This is a story post (${story}). Keep the same character and the problem → wrong fix → right fix → result beats in both the script and the caption, in the same tone.`)
         }
       }
     }

@@ -149,6 +149,15 @@ export const PLAN_SCHEMA = {
   required: ['posts'],
 }
 
+/** The required animated reels in a concept batch: each built exactly as its pre-picked line. */
+function requiredReelsBlock(picks: StoryPick[] | undefined): string {
+  if (!picks?.length) return ''
+  return [
+    `REQUIRED REELS: exactly ${picks.length} of the concepts must be format "reel", each built exactly as its line below (its creative_style, its character as the story's person or the host, and problem_id). Problem → fix ("story") reels go setup → problem → wrong fix → right fix with SYD products → result; "explainer", "history" and "did_you_know" reels follow their own beats and state ONLY the given FACTS. Their voiceover (creative_prompt) narrates it. The other concepts use character "none" and an empty problem_id unless they are one of these reel types too.`,
+    ...picks.map((p, i) => storyPickLine(p, `Reel ${i + 1}`)),
+  ].join('\n')
+}
+
 /** Most story reels the planner can be asked for in one plan. */
 export const MAX_STORY_REELS = 3
 
@@ -305,7 +314,9 @@ export function conceptsPrompt(
     storyContext({ ...opts.story, note: opts.story?.note ?? (opts.topic || undefined) }),
     '',
     languageRule(opts.language ?? 'taglish'),
-    'A "story" concept (cast member + PROBLEM BANK problem → right fix with SYD products) is welcome for one of the concepts when it fits the goal; set character and problem_id for it, character "none" for the rest.',
+    opts.story?.picks?.length
+      ? requiredReelsBlock(opts.story.picks)
+      : 'A "story" concept (cast member + PROBLEM BANK problem → right fix with SYD products) is welcome for one of the concepts when it fits the goal; set character and problem_id for it, character "none" for the rest.',
     `Create ${opts.count} DISTINCT Meta ad concepts${opts.topic ? ` about: ${opts.topic}` : ''}${opts.productName ? ` (product: ${opts.productName})` : ''}.`,
     'Ads exist to get results: each concept targets one goal — leads (quote requests on sydconstruct.com, calls or texts to the store, or messages), page_follows, interactions (comments, shares, reactions) or sales — with a clear, direct call to action for that goal. Spread the goals, with leads the most common.',
     `Spread them across these audiences as evenly as possible: ${opts.audiences.join(', ')}.`,
@@ -330,10 +341,12 @@ function postConceptsPrompt(
     digest,
     '',
     storyContext({ ...opts.story, note: opts.story?.note ?? (opts.topic || undefined) }),
-    opts.story?.picks?.length ? `Use these problems and characters for the story concepts (already chosen so stories stay varied):\n${opts.story.picks.map((p, i) => storyPickLine(p, `Story ${i + 1}`)).join('\n')}` : '',
+    requiredReelsBlock(opts.story?.picks),
     '',
     languageRule(opts.language ?? 'taglish'),
-    `Stories: make ${stories} of the ${opts.count} concepts creative_style "story" — each with a DIFFERENT cast member and a DIFFERENT problem from the PROBLEM BANK (matching its audience), told as setup → problem → wrong fix → right fix with SYD products → result. Set character and problem_id on them; character "none" and empty problem_id on the rest. The story goes in description, and for reels the voiceover narrates it.`,
+    opts.story?.picks?.length
+      ? 'The required reels above count toward the total; put their story or lesson in description.'
+      : `Stories: make ${stories} of the ${opts.count} concepts creative_style "story" — each with a DIFFERENT cast member and a DIFFERENT problem from the PROBLEM BANK (matching its audience), told as setup → problem → wrong fix → right fix with SYD products → result. Set character and problem_id on them; character "none" and empty problem_id on the rest. The story goes in description, and for reels the voiceover narrates it.`,
     `Create ${opts.count} DISTINCT everyday (organic) post concepts for the Facebook Page and Instagram${opts.topic ? ` about: ${opts.topic}` : ''}${opts.productName ? ` (product: ${opts.productName})` : ''}.`,
     'These are NOT ads. Their job is reach and engagement so people follow and remember SYD: each targets one goal — reach, saves, shares, comments or trust. Mix post types: useful tips and how-tos (how much cement/sand for a slab, choosing roofing), product knowledge (types and uses), behind the scenes at the store and yard, deliveries and finished projects, relatable situations (POV), questions that invite comments, local Talakag/Bukidnon pride. At most one in four can be product-focused; keep the call to action soft (save, share, comment, follow) and mention sydconstruct.com or calling the store only when it fits naturally.',
     `Spread them across these audiences: ${opts.audiences.join(', ')}.`,

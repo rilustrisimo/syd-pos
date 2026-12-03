@@ -1,5 +1,9 @@
 /**
- * POST /api/marketing/concepts  { topic, source_product_id?, audiences[], count?, kind? }
+ * POST /api/marketing/concepts  { topic, source_product_id?, audiences[], count?, kind?, reel_type? }
+ *
+ * reel_type (problem_fix | educational | historical | informative | mix |
+ * none) sets the animated reels each batch must include: about 1 in 3 post
+ * concepts, 1–2 ad concepts, picked from the problem and topic banks.
  *
  * Gemini (free tier) generates distinct Meta ad concepts — different
  * audience and/or proof type, mixed formats — informed by the insights
@@ -14,7 +18,8 @@ import { loadProductDigest, productIdsByCode } from '@/lib/marketing/product-sig
 import { geminiJson, GeminiError } from '@/lib/marketing/gemini'
 import { toConceptCode } from '@/lib/marketing/concept-code'
 import { PLANNER_SYSTEM, conceptsSchema, conceptsPrompt, storyCount, type AdConcept, type ConceptKind } from '@/lib/marketing/planner-prompts'
-import { loadRecentProblemIds, pickStories } from '@/lib/marketing/story-picks'
+import { loadRecentProblemIds, pickReels } from '@/lib/marketing/story-picks'
+import { isReelKindChoice } from '@/lib/marketing/topic-bank'
 import type { ContentAudience } from '@/hooks/useContentIdeas'
 import { parseNarrationLanguage } from '@/lib/marketing/narration-language'
 
@@ -29,7 +34,7 @@ export async function POST(request: Request) {
     const auth = await requireMarketingStaff(supabase as any)
     if (auth.error) return auth.error
 
-    const body = await request.json() as { topic?: string; source_product_id?: string; audiences?: string[]; count?: number; kind?: string; language?: string }
+    const body = await request.json() as { topic?: string; source_product_id?: string; audiences?: string[]; count?: number; kind?: string; language?: string; reel_type?: string }
     const language = parseNarrationLanguage(body.language)
     const kind: ConceptKind = body.kind === 'post' ? 'post' : 'ad'
     const audiences = (body.audiences ?? []).filter((a): a is ContentAudience => VALID_AUDIENCES.includes(a as ContentAudience))
@@ -51,7 +56,9 @@ export async function POST(request: Request) {
     const topic = body.topic?.trim().slice(0, 200) ?? ''
     const recent = await loadRecentProblemIds(supabase as any)
     const note = topic || productName || undefined
-    const picks = kind === 'post' ? pickStories(storyCount(count), { note, recent }) : []
+    const reelType = body.reel_type === 'none' ? null : isReelKindChoice(body.reel_type) ? body.reel_type : 'mix'
+    const reels = reelType ? (kind === 'post' ? storyCount(count) : Math.max(1, Math.round(count / 4))) : 0
+    const picks = reelType ? pickReels(reels, reelType, { note, recent }) : []
     const result = await geminiJson<{ concepts: AdConcept[] }>({
       feature: 'concepts',
       system: PLANNER_SYSTEM,

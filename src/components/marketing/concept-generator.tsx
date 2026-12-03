@@ -16,6 +16,7 @@ import { isCreativeStyle } from '@/lib/marketing/creative-styles'
 import { CreativeStyleBadge } from '@/components/marketing/creative-style-badge'
 import { CAST } from '@/lib/marketing/cast'
 import type { NarrationLanguage } from '@/lib/marketing/narration-language'
+import { REEL_KINDS, type ReelKindChoice } from '@/lib/marketing/topic-bank'
 
 const AD_AUDIENCES: ContentAudience[] = ['contractor', 'business_farm', 'family_build']
 const POST_AUDIENCES: ContentAudience[] = [...AD_AUDIENCES, 'general']
@@ -54,6 +55,8 @@ export function ConceptGenerator({ onAdded }: { onAdded: () => void }) {
   const [audiences, setAudiences] = useState<Set<ContentAudience>>(new Set(AD_AUDIENCES))
   const [count, setCount] = useState('6')
   const [language, setLanguage] = useState<NarrationLanguage>('taglish')
+  // Which animated reels the batch must include (from the problem and topic banks).
+  const [reelType, setReelType] = useState<ReelKindChoice | 'none'>('mix')
   const [concepts, setConcepts] = useState<AdConcept[]>([])
   const [picked, setPicked] = useState<Set<number>>(new Set())
   const [adding, setAdding] = useState(false)
@@ -76,7 +79,7 @@ export function ConceptGenerator({ onAdded }: { onAdded: () => void }) {
 
   function run() {
     generate.mutate(
-      { topic, audiences: [...audiences], count: Number(count), kind, language },
+      { topic, audiences: [...audiences], count: Number(count), kind, language, reel_type: reelType },
       {
         onSuccess: (res) => { setConcepts(res.concepts); setPicked(new Set(res.concepts.map((_, i) => i))) },
         onError: (e) => toast.error(e.message),
@@ -92,6 +95,7 @@ export function ConceptGenerator({ onAdded }: { onAdded: () => void }) {
         if (!picked.has(i)) continue
         const isReel = c.format === 'reel'
         const who = CAST.find((m) => m.id === c.character)
+        // "Story: <name> · problem <id>." also marks topic reels (their host + topic id), so scripts find the facts.
         const story = who ? `Story: ${who.name}${c.problem_id ? ` · problem ${c.problem_id}` : ''}. ` : ''
         const description = `${story}${c.description} (${kind === 'ad' ? 'Proof' : 'Hook'}: ${c.proof_type}${c.goal ? ` · Goal: ${GOAL_LABELS[c.goal] ?? c.goal}` : ''})`
         await createIdea.mutateAsync({
@@ -166,6 +170,14 @@ export function ConceptGenerator({ onAdded }: { onAdded: () => void }) {
               <SelectItem value="english">English</SelectItem>
             </SelectContent>
           </Select>
+          <Select value={reelType} onValueChange={(v) => setReelType(v as ReelKindChoice | 'none')}>
+            <SelectTrigger className="w-44 text-sm" aria-label="Animated reels"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="mix">Reels: mix of types</SelectItem>
+              {(Object.keys(REEL_KINDS) as (keyof typeof REEL_KINDS)[]).map((k) => <SelectItem key={k} value={k}>Reels: {REEL_KINDS[k].label}</SelectItem>)}
+              <SelectItem value="none">No required reels</SelectItem>
+            </SelectContent>
+          </Select>
           <Select value={count} onValueChange={setCount}>
             <SelectTrigger className="w-28 text-sm"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -205,7 +217,7 @@ export function ConceptGenerator({ onAdded }: { onAdded: () => void }) {
                     <span className="text-[11px] text-slate-400">{c.proof_type}</span>
                     {CAST.find((m) => m.id === c.character) && (
                       <Badge variant="outline" className="bg-violet-50 text-violet-700 border-violet-200">
-                        {CAST.find((m) => m.id === c.character)!.name}{c.problem_id ? ` · ${c.problem_id}` : ''}
+                        {c.creative_style === 'story' ? '' : 'Host: '}{CAST.find((m) => m.id === c.character)!.name}{c.problem_id ? ` · ${c.problem_id}` : ''}
                       </Badge>
                     )}
                   </div>

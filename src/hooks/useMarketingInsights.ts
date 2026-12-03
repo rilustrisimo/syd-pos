@@ -60,7 +60,7 @@ export function useSavePlannedPosts() {
 
 export function useGenerateConcepts() {
   return useMutation({
-    mutationFn: (input: { topic: string; source_product_id?: string; audiences: ContentAudience[]; count: number; kind?: 'ad' | 'post'; language?: 'english' | 'taglish' }) =>
+    mutationFn: (input: { topic: string; source_product_id?: string; audiences: ContentAudience[]; count: number; kind?: 'ad' | 'post'; language?: 'english' | 'taglish'; reel_type?: string }) =>
       postJson<{ concepts: AdConcept[] }>('/api/marketing/concepts', input),
   })
 }
