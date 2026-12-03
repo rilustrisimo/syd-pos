@@ -6,12 +6,13 @@
 
 import { isCastId, type CastId } from '@/lib/marketing/cast'
 import type { Shot } from '@/lib/marketing/shot-list'
+import { isStudioKit, sanitizeStudioBeat, type StudioBeat, type StudioKitId } from '@/lib/marketing/studio-kits'
 
 export type ReelStyle =
   | 'flat-poster' | 'pop-comic' | 'chalk-doodle' | 'golden-neon' | 'line-diagram' | 'whiteboard'
   | 'stick-figure' | 'sketchnote' | 'minimal-counter' | 'limited-animation' | 'silent-film'
   | 'paper-cutout' | 'shadow-puppet' | 'woodcut' | 'pixel-art' | 'pixel-grunge' | 'puppet-theatre' | 'cardboard-diorama'
-  | 'toon-3d' | 'clay-3d' | 'golden-3d'
+  | 'toon-3d' | 'clay-3d' | 'golden-3d' | 'studio-3d'
 
 export const REEL_STYLES: Record<ReelStyle, { label: string; description: string }> = {
   'flat-poster': { label: 'Flat Poster', description: 'Bold flat shapes and hazard tape. Promos and product pushes.' },
@@ -37,6 +38,8 @@ export const REEL_STYLES: Record<ReelStyle, { label: string; description: string
   'toon-3d': { label: 'Toon 3D', description: 'Cel-shaded 3D world with ink outlines and a moving camera. Stories and explainers.' },
   'clay-3d': { label: 'Clay 3D', description: 'Soft pastel claymation look, no outlines. Friendly tips and family stories.' },
   'golden-3d': { label: 'Golden Hour 3D', description: 'Warm sunset light, long shadows, cinematic bars. History and big moments.' },
+  // Premium explainer (public/reel-templates/_studio3d.js): a realistic model built layer by layer.
+  'studio-3d': { label: 'Studio 3D Explainer', description: 'Realistic 3D model built layer by layer in a dark studio, spec cards and step counter. "The 5 layers of…" explainers.' },
 }
 
 export const isReelStyle = (s: unknown): s is ReelStyle => typeof s === 'string' && s in REEL_STYLES
@@ -124,6 +127,8 @@ export interface StoryboardScene {
   speaker?: CastId
   /** The director's shot (3D styles act it out; 2D styles ignore it). */
   shot?: Shot
+  /** Studio 3D explainer beat: which step of the model this line shows, its key word and spec card. */
+  studio?: StudioBeat
 }
 
 export interface Storyboard {
@@ -131,6 +136,8 @@ export interface Storyboard {
   scenes: StoryboardScene[]
   productName: string | null
   productImageUrl: string | null
+  /** Studio 3D explainer storyboards: the model being explained. */
+  kit?: StudioKitId
 }
 
 /** What the templates read as window.REEL. */
@@ -143,6 +150,7 @@ export interface ReelData {
   product: { name: string | null; imageUrl: string | null; prop: PropId | null }
   cta: { site: string; phone: string | null }
   logoUrl: string
+  kit: StudioKitId | null
 }
 
 export const REEL_LEAD_SECONDS = 0.4
@@ -205,6 +213,7 @@ export function buildReelData(opts: {
     product: { name: opts.storyboard.productName, imageUrl: opts.storyboard.productImageUrl, prop: propForProduct(opts.storyboard.productName) },
     cta: { site: opts.site, phone: opts.phone },
     logoUrl: opts.logoUrl,
+    kit: opts.storyboard.kit ?? null,
   }
 }
 
@@ -223,7 +232,7 @@ export function formatPhoneForReel(raw: string | null | undefined): string | nul
  * moods and props only; text trimmed to the template limits.
  */
 export function sanitizeStoryboard(raw: unknown, cleanShot?: (raw: unknown) => Shot | null): Storyboard | null {
-  const r = raw as { scenes?: unknown[]; productName?: unknown; productImageUrl?: unknown } | null
+  const r = raw as { scenes?: unknown[]; productName?: unknown; productImageUrl?: unknown; kit?: unknown } | null
   if (!r || !Array.isArray(r.scenes) || r.scenes.length === 0 || r.scenes.length > MAX_SCENES) return null
   const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
   const scenes: StoryboardScene[] = []
@@ -255,6 +264,7 @@ export function sanitizeStoryboard(raw: unknown, cleanShot?: (raw: unknown) => S
       ...(props.length ? { props } : {}),
       ...(isCastId(s.speaker) ? { speaker: s.speaker } : {}),
       ...(() => { const shot = cleanShot && s.shot ? cleanShot(s.shot) : null; return shot ? { shot } : {} })(),
+      ...(() => { const studio = s.studio ? sanitizeStudioBeat(s.studio) : null; return studio ? { studio } : {} })(),
     })
   }
   scenes.sort((a, b) => a.start - b.start)
@@ -263,5 +273,6 @@ export function sanitizeStoryboard(raw: unknown, cleanShot?: (raw: unknown) => S
     scenes,
     productName: text(r.productName, 80) || null,
     productImageUrl: typeof r.productImageUrl === 'string' && /^https:\/\//.test(r.productImageUrl) ? r.productImageUrl : null,
+    ...(isStudioKit(r.kit) ? { kit: r.kit } : {}),
   }
 }

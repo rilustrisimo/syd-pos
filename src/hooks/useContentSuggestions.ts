@@ -162,11 +162,12 @@ export function useGenerateVoiceScript() {
   const qc = useQueryClient()
   return useMutation({
     // mode 'animated': a 45–75 s animated-reel script with cast lines (returns the treatment used).
-    mutationFn: async ({ id, language, mode }: { id: string; language?: string; mode?: 'animated' }) => {
+    // format 'studio': a narrator-only "the 5 layers of…" explainer for Studio 3D.
+    mutationFn: async ({ id, language, mode, format }: { id: string; language?: string; mode?: 'animated'; format?: 'story' | 'studio' }) => {
       const res = await fetch('/api/content/generate-voice-script', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ suggestion_id: id, language, mode }),
+        body: JSON.stringify({ suggestion_id: id, language, mode, format }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to generate voice script')

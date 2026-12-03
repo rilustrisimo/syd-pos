@@ -17,8 +17,12 @@ import { defaultVoiceFor } from '@/lib/marketing/voices'
 import { parseNarrationLanguage, type NarrationLanguage } from '@/lib/marketing/narration-language'
 import { parseScriptLines } from '@/lib/marketing/reel-script'
 import { CAST } from '@/lib/marketing/cast'
+import type { ReelFormat } from '@/hooks/useReelRenders'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
-export function AnimatedReelScript({ suggestion, hasNarration }: { suggestion: ContentSuggestion; hasNarration: boolean }) {
+export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatChange }: {
+  suggestion: ContentSuggestion; hasNarration: boolean; format: ReelFormat; onFormatChange: (f: ReelFormat) => void
+}) {
   const generate = useGenerateVoiceScript()
   const save = useSaveVoiceScript()
   const synthesize = useSynthesizeVoice()
@@ -37,7 +41,7 @@ export function AnimatedReelScript({ suggestion, hasNarration }: { suggestion: C
   const castLines = lines.filter((l) => l.speaker).length
   const chars = lines.reduce((a, l) => a + l.text.length, 0)
 
-  const write = () => generate.mutate({ id: suggestion.id, language, mode: 'animated' }, {
+  const write = () => generate.mutate({ id: suggestion.id, language, mode: 'animated', format }, {
     onSuccess: (text) => { setScript(text); toast.success('Reel script written — edit anything, then make the narration') },
     onError: (e) => toast.error(e.message),
   })
@@ -62,6 +66,16 @@ export function AnimatedReelScript({ suggestion, hasNarration }: { suggestion: C
       </button>
       {open && (
         <div className="space-y-2 px-3 pb-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={format} onValueChange={(v) => onFormatChange(v as ReelFormat)} disabled={busy}>
+              <SelectTrigger className="h-8 w-72 text-xs" aria-label="Reel format"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="story">Story — cast in a 3D world (45–75 s)</SelectItem>
+                <SelectItem value="studio">Studio 3D explainer — &ldquo;the 5 layers of…&rdquo; (40–60 s)</SelectItem>
+              </SelectContent>
+            </Select>
+            {format === 'studio' && <span className="text-xs text-muted-foreground">Narrator only; a realistic model builds up layer by layer.</span>}
+          </div>
           <p className="text-xs text-muted-foreground">
             One line per spoken line. The narrator&apos;s lines are plain; a cast member&apos;s start with their name, e.g. <code>Kuya Ben: Na naman?</code> — they get their own voice and a speech bubble.
             Cast: {CAST.map((c) => c.name).join(', ')}.

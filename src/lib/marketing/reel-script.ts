@@ -177,3 +177,67 @@ export const hasCastLines = (script: string) => parseScriptLines(script).some((l
 
 /** The script as it will be spoken (names removed) — for length checks and captions. */
 export const spokenText = (script: string) => parseScriptLines(script).map((l) => l.text).join(' ')
+
+// ── Studio 3D explainer scripts ("Ang 5 layers ng…") ─────────────────────────
+// Narrator only, built on one STUDIO kit (lib/marketing/studio-kits.ts): the
+// problem, then the kit's five parts in order, a recap and the CTA. Every
+// line is something the 3D model shows at that moment.
+
+export const STUDIO_SCRIPT_SYSTEM = `You write premium 3D explainer reels (40–60 seconds) for SYD
+Construction Supplies Trading, a hardware and construction supplies store in
+Talakag, Bukidnon, Philippines. The video is a realistic 3D model in a dark
+studio that builds up part by part while a narrator explains — like the
+best "how it's built" explainers on Reels and TikTok.
+
+Rules:
+- One narrator, no characters.
+- Structure: (1) a hook line about the PROBLEM the viewer has (what we see:
+  the problem model), (2) one more line that sets up "the N layers/steps",
+  (3) for each of the kit's 5 parts IN ORDER: the first line starts with the
+  unit and number ("Layer 1:", "Step 2:" — or the language's natural
+  equivalent) and names the part; a second short line may say WHY it
+  matters, (4) a recap line ("Limang layer. Wala nang tulo."), (5) a soft
+  CTA: sydconstruct.com or call the store ("nasa screen ang number") —
+  never read out a phone number.
+- Short, punchy, spoken sentences (max 14 words). Concrete, true, practical.
+- Only state facts from the kit's part notes or general, well-known good
+  practice. Never invent prices, brands, measurements or promises.
+- Mention SYD once, naturally.
+- Avoid these tired phrases: ${BANNED.join(' · ')}.`
+
+export function studioScriptSchema(kitIds: string[]) {
+  return {
+    type: 'OBJECT',
+    properties: {
+      kit: { type: 'STRING', enum: kitIds },
+      title: { type: 'STRING', description: 'Series title, e.g. "Ang 5 layers ng bubong na hindi tumutulo".' },
+      lines: { type: 'ARRAY', items: { type: 'STRING', description: 'One spoken line (one or two short sentences).' } },
+    },
+    required: ['kit', 'title', 'lines'],
+  }
+}
+
+export function studioScriptPrompt(opts: {
+  language: NarrationLanguage
+  kitsBrief: string
+  suggestedKit: string
+  hook: string
+  idea: { title?: string; angle?: string; description?: string } | null
+  productName: string | null
+  facts: string | null
+  recentOpenings: string[]
+}): string {
+  return [
+    'KITS (the 3D models we can build; parts in order):', opts.kitsBrief, '',
+    `SUGGESTED KIT: ${opts.suggestedKit} (pick another only if it clearly fits the post better).`,
+    `LANGUAGE: ${NARRATION_LANGUAGE_RULES[opts.language]}`,
+    `HOOK: open with ${opts.hook}. First line at most 10 words.`,
+    opts.idea?.title ? `POST IDEA: ${opts.idea.title}${opts.idea.angle ? ` — ${opts.idea.angle}` : ''}` : '',
+    opts.idea?.description ? `IDEA DETAILS: ${opts.idea.description.slice(0, 700)}` : '',
+    opts.productName ? `FEATURED PRODUCT (mention it at the part it belongs to): ${opts.productName}` : '',
+    opts.facts ? `EXTRA FACTS you may use: ${opts.facts}` : '',
+    opts.recentOpenings.length ? `Recent reels opened like this — do NOT open the same way:\n${opts.recentOpenings.map((o) => `- ${o}`).join('\n')}` : '',
+    '',
+    'LENGTH: 11–15 lines, 110–170 words in total, under 1,500 characters.',
+  ].filter(Boolean).join('\n')
+}

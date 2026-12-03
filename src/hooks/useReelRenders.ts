@@ -30,11 +30,15 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   return data as T
 }
 
+/** How an animated reel is told: a cast story in a 3D world, or a Studio 3D explainer. */
+export type ReelFormat = 'story' | 'studio'
+
 export function useGenerateStoryboard() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (suggestionId: string) =>
-      postJson<{ storyboard: Storyboard }>('/api/content/generate-storyboard', { suggestion_id: suggestionId }),
+    // format 'studio': a Studio 3D explainer storyboard (model steps + spec cards).
+    mutationFn: ({ id, format }: { id: string; format?: ReelFormat }) =>
+      postJson<{ storyboard: Storyboard }>('/api/content/generate-storyboard', { suggestion_id: id, format }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['content_suggestions'] }),
   })
 }

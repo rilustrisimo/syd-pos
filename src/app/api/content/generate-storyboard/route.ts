@@ -14,7 +14,8 @@ import { createClient } from '@/lib/supabase/server'
 import { requireMarketingStaff } from '@/lib/marketing/staff-auth'
 import { geminiJson, GeminiError } from '@/lib/marketing/gemini'
 import { timepointsToSentences, sanitizeStoryboard, propForProduct, type Storyboard } from '@/lib/marketing/reel-styles'
-import { DIRECTOR_RULES, STORYBOARD_SYSTEM, STORYBOARD_SCHEMA, pickSignature, storyboardPrompt, type GeminiScene } from '@/lib/marketing/storyboard-prompt'
+import { DIRECTOR_RULES, STORYBOARD_SYSTEM, STORYBOARD_SCHEMA, pickSignature, storyboardPrompt, STUDIO_STORYBOARD_SYSTEM, studioStoryboardPrompt, studioStoryboardSchema, type GeminiScene } from '@/lib/marketing/storyboard-prompt'
+import { isStudioKit, kitForText, STUDIO_KIT_IDS, STUDIO_RECAP_STEP, studioKitsBrief } from '@/lib/marketing/studio-kits'
 import { sanitizeShot } from '@/lib/marketing/shot-list'
 import { CAST } from '@/lib/marketing/cast'
 import { CREATIVE_STYLES, isCreativeStyle } from '@/lib/marketing/creative-styles'
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
     if (auth.error) return auth.error
     const db = supabase as any
 
-    const { suggestion_id } = await request.json() as { suggestion_id?: string }
+    const { suggestion_id, format } = await request.json() as { suggestion_id?: string; format?: string }
     if (!suggestion_id) return NextResponse.json({ error: 'suggestion_id is required' }, { status: 400 })
 
     const { data: suggestion } = await db
@@ -61,6 +62,13 @@ export async function POST(request: Request) {
     }
 
     const idea = suggestion.idea as { title?: string; angle?: string; description?: string } | null
+    if (format === 'studio') {
+      const storyboard = await studioStoryboard({ sentences, language, idea, productName, productImageUrl })
+      if (!storyboard) return NextResponse.json({ error: 'Gemini returned an unusable storyboard — try again' }, { status: 502 })
+      const { error } = await db.from('content_suggestions').update({ reel_storyboard: storyboard }).eq('id', suggestion_id)
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+      return NextResponse.json({ storyboard })
+    }
     const styleKey: unknown = suggestion.creative_style
     const style = isCreativeStyle(styleKey) ? CREATIVE_STYLES[styleKey] : null
     const productProp = propForProduct(productName)
@@ -129,4 +137,46 @@ export async function POST(request: Request) {
     console.error('[generate-storyboard]', err)
     return NextResponse.json({ error: err?.message || 'Failed to make the storyboard' }, { status: 500 })
   }
+}
+
+/** Studio 3D explainer: one beat per line (model step, key word, spec card). */
+async function studioStoryboard(opts: {
+  sentences: { text: string; start: number; speaker?: string }[]
+  language: string
+  idea: { title?: string; description?: string } | null
+  productName: string | null
+  productImageUrl: string | null
+}): Promise<Storyboard | null> {
+  const lines = opts.sentences.map((s) => s.text)
+  const suggestedKit = kitForText([lines.join(' '), opts.productName, opts.idea?.title].filter(Boolean).join(' '))
+  const result = await geminiJson<{ kit?: string; scenes?: { step?: number; key?: string; headline?: string; card?: Record<string, unknown> }[] }>({
+    feature: 'generate-storyboard',
+    system: STUDIO_STORYBOARD_SYSTEM,
+    prompt: studioStoryboardPrompt({ lines, kitsBrief: studioKitsBrief(), suggestedKit, language: opts.language, productName: opts.productName }),
+    schema: studioStoryboardSchema(STUDIO_KIT_IDS),
+    maxOutputTokens: 6000,
+    temperature: 0.7,
+  })
+  const kit = isStudioKit(result.kit) ? result.kit : suggestedKit
+  let prev = 0
+  const n = opts.sentences.length
+  const scenes = opts.sentences.map((s, i) => {
+    const g = result.scenes?.[i] ?? {}
+    // Steps only move forward; first line = problem, last = recap.
+    let step = Math.round(Number(g.step))
+    if (!Number.isFinite(step)) step = prev
+    step = i === 0 ? 0 : i === n - 1 ? STUDIO_RECAP_STEP : Math.min(STUDIO_RECAP_STEP, Math.max(prev, step))
+    prev = step
+    // The key word must really be in the line (it's boxed in the caption).
+    const key = g.key && s.text.toLowerCase().includes(g.key.toLowerCase()) ? g.key : undefined
+    return {
+      role: step === 0 ? (i === 0 ? 'hook' : 'problem') : step === STUDIO_RECAP_STEP ? (i === n - 1 ? 'cta' : 'proof') : 'solution',
+      spoken: s.text,
+      start: s.start,
+      headline: g.headline || s.text.split(/\s+/).slice(0, 4).join(' '),
+      speaker: s.speaker,
+      studio: { step, key, card: g.card },
+    }
+  })
+  return sanitizeStoryboard({ scenes, productName: opts.productName, productImageUrl: opts.productImageUrl, kit })
 }

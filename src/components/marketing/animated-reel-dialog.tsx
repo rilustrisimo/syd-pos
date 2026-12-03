@@ -11,7 +11,7 @@ import { toast } from 'sonner'
 import { Loader2, Play, Square, Sparkles, Download, ExternalLink, Clapperboard } from 'lucide-react'
 import type { ContentSuggestion } from '@/hooks/useContentSuggestions'
 import { getContentMediaUrl } from '@/hooks/useContentMedia'
-import { useGenerateStoryboard, useLatestReelJob, useRenderReel } from '@/hooks/useReelRenders'
+import { useGenerateStoryboard, useLatestReelJob, useRenderReel, type ReelFormat } from '@/hooks/useReelRenders'
 import { getStoreContactInfo } from '@/lib/supabase/queries/shop-settings'
 import {
   REEL_STYLES, buildReelData, formatPhoneForReel, POSES, MOODS, PROP_IDS,
@@ -20,6 +20,7 @@ import {
 import { CAST, isCastId } from '@/lib/marketing/cast'
 import { AnimatedReelScript } from '@/components/marketing/animated-reel-script'
 import { CAMERA_MOVES, LOCATIONS, SHOT_SIZES, type Location, type Shot } from '@/lib/marketing/shot-list'
+import { STUDIO_KITS, STUDIO_KIT_IDS, STUDIO_RECAP_STEP, type StudioBeat, type StudioCard, type StudioKitId } from '@/lib/marketing/studio-kits'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -50,13 +51,16 @@ export function AnimatedReelDialog({
   const storyboard = edited ?? suggestion.reel_storyboard
   // Starts on the style of the last render, until staff pick another.
   const [pickedStyle, setStyle] = useState<ReelStyle | null>(null)
+  // Story (cast in a 3D world) or Studio 3D explainer; follows the saved storyboard until staff pick.
+  const [pickedFormat, setFormat] = useState<ReelFormat | null>(null)
+  const format: ReelFormat = pickedFormat ?? (storyboard?.kit ? 'studio' : 'story')
   const [narrationSeconds, setNarrationSeconds] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
   const audioRef = useRef<HTMLAudioElement>(null)
   const frameRef = useRef<HTMLIFrameElement>(null)
   const stopRef = useRef<(() => void) | null>(null)
 
-  const style: ReelStyle = pickedStyle ?? (job?.style && job.style in REEL_STYLES ? job.style : 'flat-poster')
+  const style: ReelStyle = pickedStyle ?? (storyboard?.kit ? 'studio-3d' : job?.style && job.style in REEL_STYLES ? job.style : 'flat-poster')
   const voiceKey = suggestion.voice_media?.storage_key ?? null
   const hasNarration = !!voiceKey && (suggestion.voice_timepoints?.length ?? 0) > 0
 
@@ -112,8 +116,9 @@ export function AnimatedReelDialog({
 
   const handleGenerate = async () => {
     try {
-      const { storyboard: sb } = await generate.mutateAsync(suggestion.id)
+      const { storyboard: sb } = await generate.mutateAsync({ id: suggestion.id, format })
       setEdited(sb)
+      if (format === 'studio') setStyle('studio-3d')
       toast.success('Storyboard ready — edit any text, then preview')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to make the storyboard')
@@ -143,7 +148,7 @@ export function AnimatedReelDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <AnimatedReelScript suggestion={suggestion} hasNarration={hasNarration} />
+        <AnimatedReelScript suggestion={suggestion} hasNarration={hasNarration} format={format} onFormatChange={setFormat} />
 
         {!hasNarration ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
@@ -160,6 +165,15 @@ export function AnimatedReelDialog({
                   {storyboard ? 'Rewrite with AI' : 'Make storyboard'}
                 </Button>
               </div>
+              {storyboard?.kit && (
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-muted-foreground">Studio 3D model:</span>
+                  <Select value={storyboard.kit} onValueChange={(v) => setEdited({ ...storyboard, kit: v as StudioKitId })}>
+                    <SelectTrigger className="h-7 w-56 text-xs" aria-label="3D model"><SelectValue /></SelectTrigger>
+                    <SelectContent>{STUDIO_KIT_IDS.map((k) => <SelectItem key={k} value={k}>{STUDIO_KITS[k].label}</SelectItem>)}</SelectContent>
+                  </Select>
+                </div>
+              )}
               {!storyboard ? (
                 <p className="text-sm text-muted-foreground py-6">Click <b>Make storyboard</b> to turn the narration into scenes.</p>
               ) : (
@@ -177,7 +191,8 @@ export function AnimatedReelDialog({
                       {scene.speaker && <Badge variant="secondary" className="text-[10px]">{CAST.find((c) => c.id === scene.speaker)?.name} speaks</Badge>}
                     </div>
                     <p className="text-xs text-muted-foreground italic">&ldquo;{scene.spoken}&rdquo;</p>
-                    {scene.shot && <ShotEditor shot={scene.shot} onChange={(shot) => updateScene(i, { shot })} />}
+                    {scene.studio && storyboard.kit && <StudioBeatEditor kit={storyboard.kit} beat={scene.studio} onChange={(studio) => updateScene(i, { studio })} />}
+                    {scene.shot && !scene.studio && <ShotEditor shot={scene.shot} onChange={(shot) => updateScene(i, { shot })} />}
                     <div className="grid gap-2 sm:grid-cols-2">
                       <div className="space-y-1 sm:col-span-2">
                         <Label className="text-xs">Headline (1–4 words)</Label>
@@ -200,6 +215,7 @@ export function AnimatedReelDialog({
                           />
                         </div>
                       )}
+                      {!scene.studio && <>
                       <div className="space-y-1 sm:col-span-2">
                         <Label className="text-xs">Character</Label>
                         <div className="flex flex-wrap gap-2">
@@ -249,6 +265,7 @@ export function AnimatedReelDialog({
                           )}
                         </div>
                       </div>
+                      </>}
                     </div>
                   </div>
                 ))
@@ -423,3 +440,43 @@ function ShotEditor({ shot, onChange }: { shot: Shot; onChange: (shot: Shot) => 
   )
 }
 
+
+/** Studio 3D beat: which step of the model is on screen, the boxed key word, and the spec card. */
+function StudioBeatEditor({ kit, beat, onChange }: { kit: StudioKitId; beat: StudioBeat; onChange: (beat: StudioBeat) => void }) {
+  const k = STUDIO_KITS[kit]
+  const steps = ['The problem', ...k.parts.map((p, n) => `${k.unit === 'LAYER' ? 'Layer' : 'Step'} ${n + 1}: ${p.label}`), 'Recap + call to action']
+  const card: StudioCard = beat.card ?? { label: '', value: '', tone: 'neutral' }
+  const setCard = (patch: Partial<StudioCard>) => {
+    const next = { ...card, ...patch }
+    onChange({ ...beat, card: next.value.trim() ? next : undefined })
+  }
+  return (
+    <div className="rounded-md bg-muted/50 p-2 space-y-1.5">
+      <div className="flex flex-wrap gap-1.5">
+        <Select value={String(beat.step)} onValueChange={(v) => onChange({ ...beat, step: Number(v) })}>
+          <SelectTrigger className="h-7 w-60 text-xs" aria-label="Model step"><SelectValue /></SelectTrigger>
+          <SelectContent>{steps.map((label, n) => <SelectItem key={n} value={String(n)}>{label}</SelectItem>)}</SelectContent>
+        </Select>
+        <Input className="h-7 w-40 text-xs" placeholder="key word (boxed)" maxLength={30} value={beat.key ?? ''}
+          onChange={(e) => onChange({ ...beat, key: e.target.value || undefined })} />
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <Input className="h-7 w-32 text-xs font-mono" placeholder="CARD LABEL" maxLength={22} value={card.label}
+          onChange={(e) => setCard({ label: e.target.value.toUpperCase() })} />
+        <Input className="h-7 w-40 text-xs font-mono" placeholder="value (empty = no card)" maxLength={28} value={card.value}
+          onChange={(e) => setCard({ value: e.target.value })} />
+        <Input className="h-7 w-40 text-xs font-mono" placeholder="small note" maxLength={40} value={card.note ?? ''}
+          onChange={(e) => setCard({ note: e.target.value || undefined })} />
+        <Select value={card.tone} onValueChange={(v) => setCard({ tone: v as StudioCard['tone'], meter: v === 'neutral' ? undefined : card.meter ?? (v === 'warn' ? 90 : 8) })}>
+          <SelectTrigger className="h-7 w-28 text-xs" aria-label="Card colour"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="neutral">neutral</SelectItem>
+            <SelectItem value="warn">red (problem)</SelectItem>
+            <SelectItem value="ok">green (fixed)</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      {beat.step === STUDIO_RECAP_STEP && <p className="text-[10px] text-muted-foreground">Recap: all parts separate in an exploded view.</p>}
+    </div>
+  )
+}
