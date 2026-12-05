@@ -31,6 +31,8 @@ export interface ContentSuggestion {
   caption_draft: string
   caption_final: string | null
   voice_script: string | null
+  /** On-screen text for an animated reel, line-aligned with voice_script (correct spelling, no tags). */
+  caption_script?: string | null
   /** Canva prompt for a post made without an idea (else it's on the idea). */
   creative_prompt: string | null
   voice_media_id: string | null
@@ -181,11 +183,11 @@ export function useGenerateVoiceScript() {
 export function useSaveVoiceScript() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, voice_script }: { id: string; voice_script: string }) => {
+    mutationFn: async ({ id, voice_script, caption_script }: { id: string; voice_script: string; caption_script?: string | null }) => {
       const supabase = getClient()
       const { error } = await (supabase as any)
         .from('content_suggestions')
-        .update({ voice_script })
+        .update(caption_script === undefined ? { voice_script } : { voice_script, caption_script })
         .eq('id', id)
       if (error) throw new Error(error.message)
     },
@@ -206,7 +208,7 @@ export function useSynthesizeVoice() {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to synthesize narration')
-      return data.media
+      return data as { media: unknown; notice?: string | null }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.all })

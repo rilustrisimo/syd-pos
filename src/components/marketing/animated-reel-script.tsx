@@ -1,8 +1,11 @@
 'use client'
 
 // Script & voice for an animated reel: the AI writes a 45–75 s script with
-// a narrator and short cast lines ("Kuya Ben: …"), staff edit it, then the
-// narration is made — cast lines in a second voice.
+// a narrator and short cast lines ("Kuya Ben: …") in two line-aligned copies:
+// the VOICE script (sound-it-out spelling + [emotion]/[pause] tags, what the
+// AI voice reads) and the ON-SCREEN text (correct spelling, what viewers
+// see). Staff edit both, then the narration is made — cast lines in a
+// second voice, captions timed line by line.
 
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -16,6 +19,7 @@ import { NarrationLanguageSelect } from '@/components/marketing/narration-langua
 import { defaultVoiceFor } from '@/lib/marketing/voices'
 import { parseNarrationLanguage, type NarrationLanguage } from '@/lib/marketing/narration-language'
 import { parseScriptLines } from '@/lib/marketing/reel-script'
+import { DELIVERY_TAGS, captionText, stripDeliveryTags } from '@/lib/marketing/voice-direction'
 import { CAST } from '@/lib/marketing/cast'
 import { getContentMediaUrl } from '@/hooks/useContentMedia'
 import type { ReelFormat } from '@/hooks/useReelRenders'
@@ -31,16 +35,25 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
   const [language, setLanguage] = useState<NarrationLanguage>(parseNarrationLanguage(suggestion.language))
   const [voice, setVoice] = useState(() => defaultVoiceFor(suggestion.language as 'english' | 'taglish' | null))
   const [script, setScript] = useState(suggestion.voice_script ?? '')
-  // Follow the saved script when it changes on the server (e.g. after "Write reel script").
+  const [captions, setCaptions] = useState(suggestion.caption_script ?? '')
+  // Follow the saved scripts when they change on the server (e.g. after "Write reel script").
   const [saved, setSaved] = useState(suggestion.voice_script)
   if (saved !== suggestion.voice_script) { setSaved(suggestion.voice_script); setScript(suggestion.voice_script ?? '') }
+  const [savedCaptions, setSavedCaptions] = useState(suggestion.caption_script)
+  if (savedCaptions !== suggestion.caption_script) { setSavedCaptions(suggestion.caption_script); setCaptions(suggestion.caption_script ?? '') }
   const busy = generate.isPending || save.isPending || synthesize.isPending
 
   const lines = parseScriptLines(script)
-  const words = lines.reduce((a, l) => a + l.text.split(/\s+/).filter(Boolean).length, 0)
+  const captionLines = parseScriptLines(captions)
+  const spoken = lines.map((l) => stripDeliveryTags(l.text))
+  const words = spoken.reduce((a, t) => a + t.split(/\s+/).filter(Boolean).length, 0)
   const seconds = Math.round(words / 2.6)
   const castLines = lines.filter((l) => l.speaker).length
-  const chars = lines.reduce((a, l) => a + l.text.length, 0)
+  const chars = spoken.reduce((a, t) => a + t.length, 0)
+  const aligned = !captions.trim() || captionLines.length === lines.length
+  const speakerMismatch = aligned && captions.trim() ? captionLines.findIndex((l, i) => l.speaker !== lines[i]?.speaker) : -1
+  // Captions from the voice script with tags removed (a starting point when writing your own).
+  const copyFromVoice = () => setCaptions(script.split(/\n+/).map((l) => captionText(l)).filter(Boolean).join('\n'))
 
   const write = () => generate.mutate({ id: suggestion.id, language, mode: 'animated', format }, {
     onSuccess: (text) => { setScript(text); toast.success('Reel script written — edit anything, then make the narration') },
@@ -48,9 +61,12 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
   })
   const narrate = async () => {
     try {
-      if (script !== (suggestion.voice_script ?? '')) await save.mutateAsync({ id: suggestion.id, voice_script: script })
-      await synthesize.mutateAsync({ id: suggestion.id, voice })
-      toast.success('Narration ready — now make the storyboard')
+      if (script !== (suggestion.voice_script ?? '') || captions !== (suggestion.caption_script ?? '')) {
+        await save.mutateAsync({ id: suggestion.id, voice_script: script, caption_script: captions.trim() ? captions : null })
+      }
+      const r = await synthesize.mutateAsync({ id: suggestion.id, voice })
+      if (r.notice) toast.warning(r.notice)
+      else toast.success('Narration ready — listen to it, then make the storyboard')
       setOpen(false)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to make the narration')
@@ -78,13 +94,39 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
             {format === 'studio' && <span className="text-xs text-muted-foreground">Narrator only; a realistic model builds up layer by layer.</span>}
           </div>
           <p className="text-xs text-muted-foreground">
-            One line per spoken line. The narrator&apos;s lines are plain; a cast member&apos;s start with their name, e.g. <code>Kuya Ben: Na naman?</code> — they get their own voice and a speech bubble.
+            One line per spoken line, the same lines in both boxes. The narrator&apos;s lines are plain; a cast member&apos;s start with their name, e.g. <code>Kuya Ben: Na naman?</code> — they get their own voice and a speech bubble.
             Cast: {CAST.map((c) => c.name).join(', ')}.
           </p>
-          <Textarea value={script} onChange={(e) => setScript(e.target.value)} rows={12} className="text-sm font-mono" disabled={busy}
-            placeholder="Click “Write reel script” for a 45–75 second story, or write your own." />
+          <div className="grid gap-3 lg:grid-cols-2">
+            <div className="space-y-1">
+              <p className="text-xs font-medium">🔊 Voice script — what the AI voice reads</p>
+              <Textarea value={script} onChange={(e) => setScript(e.target.value)} rows={14} className="text-sm font-mono" disabled={busy}
+                placeholder="Click “Write reel script” for a 45–75 second story, or write your own." />
+              <p className="text-[11px] text-muted-foreground leading-snug">
+                Spell words the way they sound (<code>Es-Way-Dee</code>, <code>alas-sais</code>, <code>forty kilos</code>). Start each line with a tone in brackets and add pauses:{' '}
+                {DELIVERY_TAGS.map((t) => `[${t}]`).join(' ')}. Tags are acted, not read aloud, and never shown on screen.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium">💬 On-screen text — what viewers see</p>
+                <button type="button" className="text-[11px] text-blue-700 hover:underline disabled:opacity-50" onClick={copyFromVoice} disabled={busy || !script.trim()}>
+                  Copy from voice script
+                </button>
+              </div>
+              <Textarea value={captions} onChange={(e) => setCaptions(e.target.value)} rows={14} className="text-sm font-mono" disabled={busy}
+                placeholder="Correct spelling for captions (SYD, sydconstruct.com, 40kg). Leave empty to show the voice script without its tags." />
+              <p className={`text-[11px] leading-snug ${aligned && speakerMismatch < 0 ? 'text-muted-foreground' : 'text-amber-700'}`}>
+                {!aligned
+                  ? `Line count differs (${captionLines.length} vs ${lines.length} voice lines) — captions will follow the voice script until they match.`
+                  : speakerMismatch >= 0
+                  ? `Line ${speakerMismatch + 1} has a different speaker than the voice script.`
+                  : 'Line N here is shown while line N of the voice script is spoken.'}
+              </p>
+            </div>
+          </div>
           <p className={`text-xs ${chars > 2000 ? 'text-destructive' : 'text-muted-foreground'}`}>
-            {lines.length} lines · {castLines} cast lines · about {seconds}s · {chars}/2000 characters
+            {lines.length} lines · {castLines} cast lines · about {seconds}s · {chars}/2000 characters spoken
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <NarrationLanguageSelect value={language} onChange={(l) => { setLanguage(l); setVoice(defaultVoiceFor(l)) }} disabled={busy} />
@@ -104,7 +146,7 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
               {/* key: reload the player when a new narration is made */}
               <audio key={suggestion.voice_media.storage_key} src={getContentMediaUrl(suggestion.voice_media.storage_key)} controls preload="none" className="w-full h-9" />
               <p className="text-[11px] text-muted-foreground">
-                Word said wrong? Spell it the way it sounds in the script (e.g. &ldquo;dyi-ay sheet&rdquo;) and remake the narration. The on-screen text keeps the correct spelling — set it per scene in the storyboard.
+                Word said wrong? Spell it the way it sounds in the voice script (e.g. &ldquo;Jee-Ay sheet&rdquo;). Too flat? Change the [tone] tags or add a [pause]. Then remake the narration — the on-screen text keeps its correct spelling.
               </p>
             </div>
           )}

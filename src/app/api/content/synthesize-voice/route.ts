@@ -17,6 +17,12 @@
  * OAuth2/service-account auth, not a simple API key — google-auth-library
  * handles exchanging the service account key for a short-lived access
  * token (the same role aws4fetch plays for R2's signing protocol).
+ *
+ * Since Dec 2026 the default voices are Gemini TTS (lib/marketing/gemini-tts.ts):
+ * the voice script carries delivery tags ([excited], [short pause]) and
+ * sound-it-out spelling; captions come from caption_script, line by line.
+ * When Gemini's free daily limit is hit, the same lines are read by the
+ * matching Google Cloud voice (tags removed).
  */
 
 import { NextResponse } from 'next/server'
@@ -27,9 +33,15 @@ import { splitIntoCaptionChunks, splitIntoSentences, captionChunksToSsml } from 
 import { logAiUsage } from '@/lib/ai-usage-log'
 import { pronunciationSsml } from '@/lib/marketing/pronunciation'
 import { castVoiceFor, getNarrationVoice, type NarrationVoice } from '@/lib/marketing/voices'
-import { hasCastLines, parseScriptLines, spokenText } from '@/lib/marketing/reel-script'
+import { captionLinesFor, hasCastLines, parseScriptLines, spokenText } from '@/lib/marketing/reel-script'
 import { CAST, type CastId } from '@/lib/marketing/cast'
 import { joinWav, parseWav, pcmSeconds } from '@/lib/marketing/wav'
+import { captionText, speechWeight, stripDeliveryTags } from '@/lib/marketing/voice-direction'
+import { fallbackCloudVoice, geminiVoiceName } from '@/lib/marketing/voices'
+import { synthesizeGeminiLines } from '@/lib/marketing/gemini-tts'
+
+// Gemini TTS can take ~25 s for a 70 s reel; Cloud fallback after it.
+export const maxDuration = 60
 
 // 2,000 chars ≈ 75 s of speech (animated reels). 300 × 2,000 = 600k chars/month,
 // inside the 1M free characters for each voice type.
@@ -131,8 +143,64 @@ const escapeXml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').
  * are spread by length and carry who's speaking (for speech bubbles).
  * Same characters as one request (names aren't spoken), so the free tier is unaffected.
  */
-async function synthesizeMultiVoice(accessToken: string, narrator: NarrationVoice, script: string): Promise<SynthesizedNarration> {
-  const lines = parseScriptLines(script)
+/** One spoken line: who says it, what the voice reads (may carry tags) and what's shown. */
+interface ScriptUnit { speaker: CastId | null; say: string; caption: string }
+
+/**
+ * The script as spoken units, each with its on-screen text. A plain
+ * one-paragraph voiceover is split into sentences so captions stay in step.
+ */
+function scriptUnits(voiceScript: string, captionScript: string | null): ScriptUnit[] {
+  const lines = parseScriptLines(voiceScript)
+  const captions = captionLinesFor(voiceScript, captionScript)
+  if (lines.length === 1 && !lines[0].speaker) {
+    const says = splitIntoSentences(lines[0].text)
+    const shows = splitIntoSentences(captions[0])
+    if (says.length > 1) return says.map((say, i) => ({ speaker: null, say, caption: shows.length === says.length ? shows[i] : captionText(say) }))
+  }
+  return lines.map((l, i) => ({ speaker: l.speaker, say: l.text, caption: captions[i] }))
+}
+
+/** Caption chunks of each unit spread over that unit's time in the audio. */
+function unitTimepoints(units: ScriptUnit[], timings: { start: number; end: number }[]) {
+  const out: { text: string; start: number; speaker?: CastId }[] = []
+  units.forEach((u, i) => {
+    const { start, end } = timings[i]
+    const chunks = splitIntoCaptionChunks(u.caption)
+    const chars = chunks.reduce((s, c) => s + c.length, 0) || 1
+    let offset = 0
+    for (const text of chunks) {
+      out.push({ text, start: Math.round((start + offset) * 1000) / 1000, ...(u.speaker ? { speaker: u.speaker } : {}) })
+      offset += (text.length / chars) * Math.max(0.2, end - start)
+    }
+  })
+  return out
+}
+
+/** Gemini TTS: expressive, acts the delivery tags; one request per run of ≤2 speakers. */
+async function synthesizeGemini(narrator: NarrationVoice, units: ScriptUnit[]): Promise<SynthesizedNarration & { models: string[] }> {
+  const voiceFor = (speaker: CastId | null) => speaker
+    ? castVoiceFor(narrator, CAST.find((c) => c.id === speaker)?.voice ?? 'other').voice
+    : narrator
+  const lines = units.map((u) => ({ speaker: u.speaker ?? 'narrator', say: u.say, voice: geminiVoiceName(voiceFor(u.speaker)) }))
+  const weights = units.map((u) => speechWeight(u.say))
+  const { clips, timings, models } = await synthesizeGeminiLines(lines, weights)
+  const fmt = clips[0]
+  const gap = { ...fmt, pcm: new Uint8Array(Math.round(0.3 * fmt.sampleRate) * fmt.channels * (fmt.bitsPerSample / 8)) }
+  const joined = clips.flatMap((c, i) => (i ? [gap, c] : [c]))
+  const duration = clips.reduce((a, c) => a + pcmSeconds(c), 0) + 0.3 * (clips.length - 1)
+  return {
+    audio: Buffer.from(joinWav(joined)),
+    mime: 'audio/wav',
+    ext: 'wav',
+    durationSeconds: Math.round(duration * 100) / 100,
+    voiceTimepoints: unitTimepoints(units, timings),
+    models,
+  }
+}
+
+async function synthesizeMultiVoice(accessToken: string, narrator: NarrationVoice, units: ScriptUnit[]): Promise<SynthesizedNarration> {
+  const lines = units.map((u) => ({ speaker: u.speaker, text: stripDeliveryTags(u.say), caption: u.caption }))
   const voiceFor = (speaker: CastId | null) => {
     if (!speaker) return { voice: narrator, pitch: 0 }
     return castVoiceFor(narrator, CAST.find((c) => c.id === speaker)?.voice ?? 'other')
@@ -162,7 +230,7 @@ async function synthesizeMultiVoice(accessToken: string, narrator: NarrationVoic
       joined.push(gap(pause)); cursor += pause
     }
     const length = pcmSeconds(pieces[i])
-    const chunks = splitIntoCaptionChunks(line.text)
+    const chunks = splitIntoCaptionChunks(line.caption)
     const chars = chunks.reduce((s, c) => s + c.length, 0) || 1
     let offset = 0
     for (const text of chunks) {
@@ -219,9 +287,9 @@ export async function POST(request: Request) {
 
     const { data: suggestion } = await (supabase as any)
       .from('content_suggestions')
-      .select('voice_script')
+      .select('voice_script, caption_script, language')
       .eq('id', suggestion_id)
-      .single() as { data: { voice_script: string | null } | null }
+      .single() as { data: { voice_script: string | null; caption_script: string | null; language: 'english' | 'taglish' | null } | null }
 
     if (!suggestion?.voice_script?.trim()) {
       return NextResponse.json({ error: 'Write or generate a voice script first.' }, { status: 400 })
@@ -233,7 +301,10 @@ export async function POST(request: Request) {
     // narrations per month keeps the worst case (incl. SSML mark overhead)
     // around 70% of that.
     const multiVoice = hasCastLines(suggestion.voice_script)
-    const spoken = multiVoice ? spokenText(suggestion.voice_script) : suggestion.voice_script
+    const spoken = spokenText(suggestion.voice_script)
+    const units = scriptUnits(suggestion.voice_script, suggestion.caption_script)
+    // Tags or a separate caption script need line-by-line synthesis on the Cloud voices too.
+    const lineByLine = multiVoice || !!suggestion.caption_script || spoken !== parseScriptLines(suggestion.voice_script).map((l) => l.text).join(' ')
     if (spoken.length > MAX_VOICE_SCRIPT_CHARS) {
       return NextResponse.json(
         { error: `Voice script is too long (${spoken.length} characters, max ${MAX_VOICE_SCRIPT_CHARS}). Shorten it first.` },
@@ -255,40 +326,49 @@ export async function POST(request: Request) {
       )
     }
 
-    let accessToken: string
-    try {
-      accessToken = await getGoogleAccessToken()
-    } catch (authErr: any) {
-      console.error('[synthesize-voice] Google auth failed', authErr)
-      return NextResponse.json({ error: 'Text-to-speech is not configured on the server' }, { status: 500 })
+    let narration: SynthesizedNarration | null = null
+    let notice: string | null = null
+    if (voice.kind === 'gemini') {
+      try {
+        narration = await synthesizeGemini(voice, units)
+      } catch (gemErr: any) {
+        console.error('[synthesize-voice] Gemini TTS failed, using Google Cloud voice', gemErr?.message)
+        notice = 'The expressive voice is busy or at its free daily limit, so a standard voice read this one. Try again later for the expressive voice.'
+      }
     }
 
-    let narration: SynthesizedNarration
-    try {
-      narration = multiVoice
-        ? await synthesizeMultiVoice(accessToken, voice, suggestion.voice_script)
-        : voice.kind === 'chirp3hd'
-        ? await synthesizeBySentence(accessToken, voice.id, suggestion.voice_script)
-        : await synthesizeWithMarks(accessToken, voice.id, voice.languageCode, suggestion.voice_script)
+    // Google Cloud voices: chosen directly, or as the fallback for Gemini.
+    const cloudVoice = fallbackCloudVoice(voice, suggestion.language)
+    if (!narration) try {
+      let accessToken: string
+      try {
+        accessToken = await getGoogleAccessToken()
+      } catch (authErr: any) {
+        console.error('[synthesize-voice] Google auth failed', authErr)
+        return NextResponse.json({ error: 'Text-to-speech is not configured on the server' }, { status: 500 })
+      }
+      const plain = stripDeliveryTags(suggestion.voice_script)
+      narration = lineByLine
+        ? await synthesizeMultiVoice(accessToken, cloudVoice, units)
+        : cloudVoice.kind === 'chirp3hd'
+        ? await synthesizeBySentence(accessToken, cloudVoice.id, plain)
+        : await synthesizeWithMarks(accessToken, cloudVoice.id, cloudVoice.languageCode, plain)
     } catch (ttsErr: any) {
       console.error('[synthesize-voice] Google TTS error', ttsErr?.message)
       await logAiUsage({
         feature: 'synthesize-voice',
         provider: 'google-tts',
-        model: voice.id,
+        model: cloudVoice.id,
         status: /TTS 429/.test(ttsErr?.message ?? '') ? 'rate_limited' : 'error',
         characters: spoken.length,
         error: String(ttsErr?.message ?? '').slice(0, 500),
       })
       return NextResponse.json({ error: 'Failed to synthesize narration — try again' }, { status: 502 })
     }
-    await logAiUsage({
-      feature: 'synthesize-voice',
-      provider: 'google-tts',
-      model: voice.id,
-      status: 'ok',
-      characters: spoken.length,
-    })
+    if (!narration) return NextResponse.json({ error: 'Failed to synthesize narration — try again' }, { status: 502 })
+    if (voice.kind !== 'gemini' || notice) {
+      await logAiUsage({ feature: 'synthesize-voice', provider: 'google-tts', model: cloudVoice.id, status: 'ok', characters: spoken.length })
+    }
     const { audio: mp3Buffer, voiceTimepoints } = narration
 
     const r2AccessKeyId = process.env.CLOUDFLARE_R2_ACCESS_KEY_ID
@@ -330,7 +410,7 @@ export async function POST(request: Request) {
       .insert({
         media_type: 'audio',
         storage_key: key,
-        original_filename: `voice-${voice.id.split('-').pop()}-${Date.now()}.${narration.ext}`,
+        original_filename: `voice-${(notice ? cloudVoice : voice).id.split('-').pop()}-${Date.now()}.${narration.ext}`,
         mime_type: narration.mime,
         size_bytes: mp3Buffer.byteLength,
         duration_seconds: narration.durationSeconds,
@@ -352,7 +432,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: attachError.message }, { status: 500 })
     }
 
-    return NextResponse.json({ media })
+    return NextResponse.json({ media, notice })
   } catch (err: any) {
     console.error('[synthesize-voice]', err)
     return NextResponse.json({ error: err?.message || 'Failed to synthesize narration' }, { status: 500 })

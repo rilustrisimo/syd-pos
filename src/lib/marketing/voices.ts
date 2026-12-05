@@ -1,4 +1,8 @@
-// Narration voices for reels (Google Cloud Text-to-Speech, free tier:
+// Narration voices for reels. Gemini voices (default since Dec 2026) act
+// out delivery tags — emotion, pauses, sighs — so reels don't sound like a
+// monotone robot; they run on the Gemini API free tier (lib/marketing/gemini-tts.ts)
+// and fall back to the Google Cloud voices below when Gemini's daily limit is hit.
+// Google Cloud Text-to-Speech voices (free tier:
 // 1M characters/month for both Chirp 3 HD and Neural2). Chirp 3 HD voices
 // sound far more natural; Kore was picked by the owner as the default.
 // Chirp 3 HD voices are en-US: natural, but they read Tagalog with English
@@ -10,7 +14,7 @@ export interface NarrationVoice {
   id: string
   label: string
   /** Chirp 3 HD returns no SSML mark timepoints, so it's synthesized per sentence. */
-  kind: 'chirp3hd' | 'neural2'
+  kind: 'gemini' | 'chirp3hd' | 'neural2'
   /** BCP-47 code sent to Google TTS with the voice name. */
   languageCode: 'en-US' | 'fil-PH'
   /** Voice sound (female/male), used to give cast lines a matching second voice. */
@@ -20,6 +24,13 @@ export interface NarrationVoice {
 }
 
 export const NARRATION_VOICES: NarrationVoice[] = [
+  // Gemini voices (id after "gemini-" is Gemini's prebuilt voice name). Speak Taglish and English.
+  { id: 'gemini-Kore', label: 'Kore — female, firm (expressive)', kind: 'gemini', languageCode: 'fil-PH', gender: 'f' },
+  { id: 'gemini-Sulafat', label: 'Sulafat — female, warm (expressive)', kind: 'gemini', languageCode: 'fil-PH', gender: 'f' },
+  { id: 'gemini-Leda', label: 'Leda — female, youthful (expressive)', kind: 'gemini', languageCode: 'fil-PH', gender: 'f' },
+  { id: 'gemini-Achird', label: 'Achird — male, friendly (expressive)', kind: 'gemini', languageCode: 'fil-PH', gender: 'm' },
+  { id: 'gemini-Puck', label: 'Puck — male, upbeat (expressive)', kind: 'gemini', languageCode: 'fil-PH', gender: 'm' },
+  { id: 'gemini-Charon', label: 'Charon — male, calm (expressive)', kind: 'gemini', languageCode: 'fil-PH', gender: 'm' },
   { id: 'en-US-Chirp3-HD-Kore', label: 'Kore — female, firm (English default)', kind: 'chirp3hd', languageCode: 'en-US', gender: 'f' },
   { id: 'en-US-Chirp3-HD-Aoede', label: 'Aoede — female, warm', kind: 'chirp3hd', languageCode: 'en-US', gender: 'f' },
   { id: 'en-US-Chirp3-HD-Charon', label: 'Charon — male, calm', kind: 'chirp3hd', languageCode: 'en-US', gender: 'm' },
@@ -49,9 +60,25 @@ export function castVoiceFor(narrator: NarrationVoice, want: 'f' | 'm' | 'other'
 
 export const DEFAULT_NARRATION_VOICE = NARRATION_VOICES[0].id
 
-/** Taglish → the Filipino voice (pronounces Tagalog correctly); English → Kore. */
+/** Gemini's expressive Kore for both languages (it speaks Taglish with Tagalog pronunciation). */
 export function defaultVoiceFor(language: 'english' | 'taglish' | null | undefined): string {
-  return language === 'english' ? 'en-US-Chirp3-HD-Kore' : 'fil-ph-Neural2-A'
+  void language // same voice for both; kept so callers can pass the post's language
+  return 'gemini-Kore'
+}
+
+/** Gemini's prebuilt voice name for a gemini-* voice id. */
+export const geminiVoiceName = (v: NarrationVoice) => v.id.replace(/^gemini-/, '')
+
+/**
+ * The Google Cloud voice used when Gemini's free daily limit is reached:
+ * the native Filipino voice for Taglish, Chirp 3 HD for English, same gender.
+ */
+export function fallbackCloudVoice(voice: NarrationVoice, language: 'english' | 'taglish' | null | undefined): NarrationVoice {
+  if (voice.kind !== 'gemini') return voice
+  const id = language === 'english'
+    ? (voice.gender === 'm' ? 'en-US-Chirp3-HD-Charon' : 'en-US-Chirp3-HD-Kore')
+    : (voice.gender === 'm' ? 'fil-ph-Neural2-D' : 'fil-ph-Neural2-A')
+  return NARRATION_VOICES.find((v) => v.id === id)!
 }
 
 export function getNarrationVoice(id: string | null | undefined): NarrationVoice {

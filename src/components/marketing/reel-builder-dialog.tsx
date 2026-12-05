@@ -100,8 +100,9 @@ function NarrationStep({ suggestion }: { suggestion: ContentSuggestion }) {
       if (voiceScript !== (suggestion.voice_script ?? '')) {
         await save.mutateAsync({ id: suggestion.id, voice_script: voiceScript })
       }
-      await synthesize.mutateAsync({ id: suggestion.id, voice })
-      toast.success('Narration ready — opening the editor')
+      const r = await synthesize.mutateAsync({ id: suggestion.id, voice })
+      if (r.notice) toast.warning(r.notice)
+      else toast.success('Narration ready — opening the editor')
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to create the narration')
     }

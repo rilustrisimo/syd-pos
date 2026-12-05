@@ -1,0 +1,201 @@
+// Expressive narration with Gemini TTS (Gemini API key, free tier — the key's
+// project has no billing, so it can never be charged). Delivery tags in the
+// voice script ([excited], [short pause], [sigh]) are acted, not read.
+//
+// Gemini returns one audio clip per request and no word timings. Up to two
+// speakers fit in one request, so the script is sent in as few requests as
+// possible (runs of lines with at most two speakers), and each line's start
+// and end inside a clip are found from the pauses between lines
+// (alignLines). Captions are then spread across each line.
+
+import { GEMINI_TTS_MODELS } from '@/lib/marketing/voice-direction'
+import { logAiUsage, recentlyRateLimitedModels } from '@/lib/ai-usage-log'
+import type { PcmAudio } from '@/lib/marketing/wav'
+import { parseWav } from '@/lib/marketing/wav'
+
+export interface TtsLine { speaker: string; say: string; voice: string }
+
+export class GeminiTtsError extends Error {
+  constructor(message: string, public rateLimited = false) { super(message) }
+}
+
+function toPcm(b64: string, mime: string): PcmAudio {
+  const bytes = new Uint8Array(Buffer.from(b64, 'base64'))
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) return parseWav(bytes) // "RIFF"
+  const rate = Number(/rate=(\d+)/.exec(mime)?.[1] ?? 24000)
+  return { pcm: bytes, sampleRate: rate, channels: 1, bitsPerSample: 16 }
+}
+
+async function callModel(model: string, lines: TtsLine[]): Promise<PcmAudio> {
+  const speakers = [...new Map(lines.map((l) => [l.speaker, l.voice])).entries()]
+  const voiceConfig = (name: string) => ({ prebuiltVoiceConfig: { voiceName: name } })
+  const body = speakers.length > 1
+    ? {
+        contents: [{ role: 'user', parts: lines.map((l) => ({ text: l.say, speechMetadata: { speaker: l.speaker } })) }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: { multiSpeakerVoiceConfig: { speakerVoiceConfigs: speakers.map(([speaker, voice]) => ({ speaker, voiceConfig: voiceConfig(voice) })) } },
+        },
+      }
+    : {
+        contents: [{ role: 'user', parts: [{ text: lines.map((l) => l.say).join('\n') }] }],
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: voiceConfig(speakers[0][1]) } },
+      }
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY ?? '' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(50_000),
+  })
+  if (!res.ok) {
+    const text = (await res.text()).slice(0, 300)
+    throw new GeminiTtsError(`${model} ${res.status}: ${text}`, res.status === 429)
+  }
+  const data = await res.json()
+  const part = (data.candidates?.[0]?.content?.parts as { inlineData?: { data?: string; mimeType?: string } }[] | undefined)?.find((p) => p.inlineData?.data)
+  if (!part) throw new GeminiTtsError(`${model}: no audio returned (${data.candidates?.[0]?.finishReason ?? 'unknown'})`)
+  return toPcm(part.inlineData!.data!, part.inlineData!.mimeType ?? '')
+}
+
+/** One clip for the given lines, trying the TTS models in order (next one on limits/errors). */
+async function synthesizeGroup(lines: TtsLine[]): Promise<{ audio: PcmAudio; model: string }> {
+  if (!process.env.GEMINI_API_KEY) throw new GeminiTtsError('GEMINI_API_KEY is not configured')
+  const chars = lines.reduce((a, l) => a + l.say.length, 0)
+  let last: GeminiTtsError | null = null
+  // Skip models that hit their free-tier limit recently (unless all did).
+  const limited = await recentlyRateLimitedModels(20 * 60_000).catch(() => new Set<string>())
+  const models = GEMINI_TTS_MODELS.filter((m) => !limited.has(m))
+  for (const model of models.length ? models : GEMINI_TTS_MODELS) {
+    try {
+      const audio = await callModel(model, lines)
+      await logAiUsage({ feature: 'synthesize-voice', provider: 'gemini', model, status: 'ok', characters: chars })
+      return { audio, model }
+    } catch (e) {
+      last = e instanceof GeminiTtsError ? e : new GeminiTtsError(String((e as Error)?.message ?? e))
+      await logAiUsage({ feature: 'synthesize-voice', provider: 'gemini', model, status: last.rateLimited ? 'rate_limited' : 'error', characters: chars, error: last.message.slice(0, 500) })
+    }
+  }
+  throw last ?? new GeminiTtsError('Gemini TTS failed')
+}
+
+/**
+ * Finds where each line starts and ends in a clip: the clip's pauses are
+ * matched (in order) to where the line breaks should fall by text length,
+ * preferring longer pauses. Falls back to splitting by text length.
+ */
+export function alignLines(audio: PcmAudio, weights: number[]): { start: number; end: number }[] {
+  const n = weights.length
+  const bytesPerSample = audio.bitsPerSample / 8
+  const view = new DataView(audio.pcm.buffer, audio.pcm.byteOffset, audio.pcm.byteLength)
+  const total = Math.floor(audio.pcm.byteLength / (bytesPerSample * audio.channels))
+  const seconds = total / audio.sampleRate
+  const hop = Math.max(1, Math.round(audio.sampleRate * 0.01)) // 10 ms frames
+  const frames: number[] = []
+  for (let f = 0; f * hop < total; f++) {
+    let sum = 0, count = 0
+    for (let i = f * hop; i < Math.min(total, (f + 1) * hop); i++) {
+      const v = view.getInt16(i * bytesPerSample * audio.channels, true)
+      sum += v * v; count++
+    }
+    frames.push(Math.sqrt(sum / Math.max(1, count)))
+  }
+  const sorted = [...frames].sort((a, b) => a - b)
+  const loud = sorted[Math.floor(sorted.length * 0.95)] || 1
+  const thr = Math.max(loud * 0.05, 120)
+  const speech = frames.map((r) => r > thr)
+  let first = speech.indexOf(true)
+  let last = speech.lastIndexOf(true)
+  if (first < 0) { first = 0; last = frames.length - 1 }
+  const sec = (f: number) => Math.min(seconds, (f * hop) / audio.sampleRate)
+  const W = weights.reduce((a, b) => a + b, 0) || 1
+  const proportional = () => {
+    let acc = 0
+    return weights.map((w) => {
+      const s = first + ((last - first) * acc) / W
+      acc += w
+      return { start: sec(s), end: sec(first + ((last - first) * acc) / W) }
+    })
+  }
+  if (n <= 1) return [{ start: sec(first), end: sec(last + 1) }]
+
+  // Pauses of 150 ms+ inside the speech.
+  const gaps: { a: number; b: number }[] = []
+  for (let f = first; f <= last; f++) {
+    if (speech[f]) continue
+    let g = f
+    while (g <= last && !speech[g]) g++
+    if (g - f >= 15) gaps.push({ a: f, b: g })
+    f = g
+  }
+  const cuts = n - 1
+  if (gaps.length < cuts) return proportional()
+
+  // Choose one pause per line break, in order, so that every line's length
+  // matches its text length (each line judged on its own, so an early
+  // mistake doesn't shift all later lines). Longer pauses are preferred a little.
+  const rate = (last - first) / W // frames per unit of text
+  const lineCost = (k: number, from: number, to: number) => {
+    const want = weights[k] * rate
+    return Math.abs(to - from - want) / (want + 30)
+  }
+  const bonus = (j: number) => 0.15 * Math.min(1, (gaps[j].b - gaps[j].a) / 80)
+  const INF = 1e9
+  const dp: number[][] = Array.from({ length: cuts }, () => new Array(gaps.length).fill(INF))
+  const from: number[][] = Array.from({ length: cuts }, () => new Array(gaps.length).fill(-1))
+  for (let j = 0; j < gaps.length; j++) dp[0][j] = lineCost(0, first, gaps[j].a) - bonus(j)
+  for (let k = 1; k < cuts; k++) {
+    for (let j = k; j < gaps.length; j++) {
+      for (let i = k - 1; i < j; i++) {
+        if (dp[k - 1][i] >= INF) continue
+        const c = dp[k - 1][i] + lineCost(k, gaps[i].b, gaps[j].a) - bonus(j)
+        if (c < dp[k][j]) { dp[k][j] = c; from[k][j] = i }
+      }
+    }
+  }
+  let j = -1, best = INF
+  for (let x = cuts - 1; x < gaps.length; x++) {
+    if (dp[cuts - 1][x] >= INF) continue
+    const c = dp[cuts - 1][x] + lineCost(n - 1, gaps[x].b, last)
+    if (c < best) { best = c; j = x }
+  }
+  if (j < 0) return proportional()
+  const chosen: number[] = new Array(cuts)
+  for (let k = cuts - 1; k >= 0; k--) { chosen[k] = j; j = from[k][j] }
+  return weights.map((_, i) => ({
+    start: sec(i === 0 ? first : gaps[chosen[i - 1]].b),
+    end: sec(i === n - 1 ? last + 1 : gaps[chosen[i]].a),
+  }))
+}
+
+/** Consecutive runs of lines with at most two different speakers (one request each). */
+export function groupForRequests(lines: TtsLine[]): TtsLine[][] {
+  const groups: TtsLine[][] = []
+  let cur: TtsLine[] = []
+  let who = new Set<string>()
+  for (const l of lines) {
+    if (!who.has(l.speaker) && who.size >= 2) { groups.push(cur); cur = []; who = new Set() }
+    cur.push(l); who.add(l.speaker)
+  }
+  if (cur.length) groups.push(cur)
+  return groups
+}
+
+/**
+ * Synthesizes all lines; returns each request's clip and every line's
+ * start/end within the joined audio (gapSeconds of silence between clips).
+ */
+export async function synthesizeGeminiLines(lines: TtsLine[], weights: number[], gapSeconds = 0.3) {
+  const groups = groupForRequests(lines)
+  // Free tier allows only a few requests per minute: at most 2 at a time.
+  const results: { audio: PcmAudio; model: string }[] = []
+  for (let i = 0; i < groups.length; i += 2) results.push(...await Promise.all(groups.slice(i, i + 2).map(synthesizeGroup)))
+  const timings: { start: number; end: number }[] = []
+  let offset = 0, w = 0
+  results.forEach((r, gi) => {
+    const groupWeights = weights.slice(w, w + groups[gi].length); w += groups[gi].length
+    const seconds = r.audio.pcm.byteLength / (r.audio.sampleRate * r.audio.channels * (r.audio.bitsPerSample / 8))
+    for (const t of alignLines(r.audio, groupWeights)) timings.push({ start: offset + t.start, end: offset + t.end })
+    offset += seconds + gapSeconds
+  })
+  return { clips: results.map((r) => r.audio), timings, models: [...new Set(results.map((r) => r.model))] }
+}

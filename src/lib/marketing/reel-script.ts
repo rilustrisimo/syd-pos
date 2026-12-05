@@ -5,16 +5,22 @@
 // opening lines of recent reels — so two reels about similar products still
 // feel different.
 //
-// Format saved in content_suggestions.voice_script (staff can edit it):
-//   one line per spoken line; "Name: text" for a cast member, plain for the narrator.
-//     Umuulan na naman sa Talakag.
-//     Kuya Ben: Na naman? Kakatapal ko lang nito kahapon!
-// synthesize-voice reads it with parseScriptLines() and gives cast lines a
-// second voice. Plain scripts (no "Name:" lines) still work as before.
+// Two line-aligned copies are saved (staff can edit both):
+//   voice_script   — what the voice READS: sound-it-out spelling + delivery tags
+//       [curious] Alas-sais ng umaga sa Talakag... umuulan na naman.
+//       Kuya Ben: [frustrated] Na naman?! [sigh] Kakatapal ko lang nito kahapon!
+//   caption_script — what viewers SEE: same lines, correct spelling, no tags
+//       6:00 AM sa Talakag. Umuulan na naman.
+//       Kuya Ben: Na naman? Kakatapal ko lang nito kahapon!
+// One line per spoken line; "Name: text" for a cast member, plain for the
+// narrator. synthesize-voice reads voice_script with parseScriptLines() and
+// times line N of caption_script to line N of the audio. Plain scripts (no
+// "Name:" lines, no tags) still work as before.
 
 import { CAST, CAST_IDS, castBrief, type CastId } from '@/lib/marketing/cast'
 import { NARRATION_LANGUAGE_RULES, type NarrationLanguage } from '@/lib/marketing/narration-language'
 import type { CreativeStyle } from '@/lib/marketing/creative-styles'
+import { VOICE_WRITING_RULES, captionText, stripDeliveryTags } from '@/lib/marketing/voice-direction'
 
 export interface Treatment { id: string; label: string; direction: string; fits: CreativeStyle[] | 'any' }
 
@@ -93,7 +99,9 @@ Write like a filmmaker, not an ad copywriter:
 - Never invent prices, discounts, delivery promises, dates, history or
   technical figures beyond the FACTS given. If there are no facts, stay
   general and true.
-- Avoid these tired phrases: ${BANNED.join(' · ')}.`
+- Avoid these tired phrases: ${BANNED.join(' · ')}.
+
+${VOICE_WRITING_RULES}`
 
 export const REEL_SCRIPT_SCHEMA = {
   type: 'OBJECT',
@@ -106,16 +114,18 @@ export const REEL_SCRIPT_SCHEMA = {
         type: 'OBJECT',
         properties: {
           speaker: { type: 'STRING', enum: ['narrator', ...CAST_IDS] },
-          text: { type: 'STRING', description: 'What is said. One or two short sentences. No speaker name, no stage directions.' },
+          caption: { type: 'STRING', description: 'On-screen text: what is said, in correct normal spelling. One or two short sentences. No tags, no speaker name.' },
+          say: { type: 'STRING', description: 'The same line for the voice: starts with one [emotion] tag, sound-it-out spelling, pauses. No speaker name.' },
         },
-        required: ['speaker', 'text'],
+        required: ['speaker', 'caption', 'say'],
+        propertyOrdering: ['speaker', 'caption', 'say'],
       },
     },
   },
   required: ['title', 'logline', 'lines'],
 }
 
-export interface ReelScriptLine { speaker: 'narrator' | CastId; text: string }
+export interface ReelScriptLine { speaker: 'narrator' | CastId; caption: string; say?: string }
 
 export function reelScriptPrompt(opts: {
   language: NarrationLanguage
@@ -144,7 +154,7 @@ export function reelScriptPrompt(opts: {
     opts.facts ? `FACTS (state only these; no other dates, names or figures): ${opts.facts}` : '',
     opts.recentOpenings.length ? `Recent reels opened like this — do NOT open the same way or reuse their phrasing:\n${opts.recentOpenings.map((o) => `- ${o}`).join('\n')}` : '',
     '',
-    'LENGTH: 10–16 lines, 130–200 words in total (about 45–75 seconds spoken), under 1,800 characters.',
+    'LENGTH: 10–16 lines, 130–200 words in total (about 45–75 seconds spoken), captions under 1,800 characters.',
     'Use at most two cast members besides the narrator.',
   ].filter(Boolean).join('\n')
 }
@@ -152,12 +162,29 @@ export function reelScriptPrompt(opts: {
 const nameOf = (id: CastId) => CAST.find((c) => c.id === id)?.name ?? id
 
 /** Lines → the editable text format ("Name: text" for the cast, plain for the narrator). */
-export function formatScript(lines: ReelScriptLine[]): string {
+export function formatScript(lines: ReelScriptLine[], which: 'say' | 'caption' = 'caption'): string {
   return lines
-    .map((l) => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim() }))
+    .map((l) => ({ ...l, text: (which === 'say' ? (l.say || l.caption || '') : captionText(l.caption || '')).replace(/\s+/g, ' ').trim() }))
     .filter((l) => l.text)
     .map((l) => (l.speaker === 'narrator' ? l.text : `${nameOf(l.speaker)}: ${l.text}`))
     .join('\n')
+}
+
+/** Both saved copies of a generated script: what the voice reads and what's shown. */
+export function formatScripts(lines: ReelScriptLine[]): { voice_script: string; caption_script: string } {
+  const usable = lines.filter((l) => l.caption?.trim())
+  return { voice_script: formatScript(usable, 'say').slice(0, 2600), caption_script: formatScript(usable, 'caption').slice(0, 2000) }
+}
+
+/**
+ * The on-screen text for each spoken line: line N of the caption script when
+ * both scripts have the same lines, else the spoken line without its tags.
+ */
+export function captionLinesFor(voiceScript: string, captionScript: string | null | undefined): string[] {
+  const spoken = parseScriptLines(voiceScript)
+  const shown = captionScript ? parseScriptLines(captionScript) : []
+  const aligned = shown.length === spoken.length
+  return spoken.map((l, i) => captionText(aligned ? shown[i].text : l.text))
 }
 
 const SPEAKER_RE = new RegExp(`^\\s*(${CAST.flatMap((c) => [c.name, c.id]).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\s*:\\s*(.+)$`, 'i')
@@ -175,8 +202,8 @@ export function parseScriptLines(script: string): { speaker: CastId | null; text
 /** True when any line is spoken by a cast member. */
 export const hasCastLines = (script: string) => parseScriptLines(script).some((l) => l.speaker)
 
-/** The script as it will be spoken (names removed) — for length checks and captions. */
-export const spokenText = (script: string) => parseScriptLines(script).map((l) => l.text).join(' ')
+/** The script as it will be spoken (names and delivery tags removed) — for length checks. */
+export const spokenText = (script: string) => parseScriptLines(script).map((l) => stripDeliveryTags(l.text)).join(' ')
 
 // ── Studio 3D explainer scripts ("Ang 5 layers ng…") ─────────────────────────
 // A narrator explains how one thing is built right, step by step, while a
@@ -207,7 +234,9 @@ Rules:
 - Only state facts from the reference notes or general, well-known good
   practice. Never invent prices, brands, measurements or promises.
 - Mention SYD once, naturally.
-- Avoid these tired phrases: ${BANNED.join(' · ')}.`
+- Avoid these tired phrases: ${BANNED.join(' · ')}.
+
+${VOICE_WRITING_RULES}`
 
 export function studioScriptSchema() {
   return {
@@ -243,6 +272,6 @@ export function studioScriptPrompt(opts: {
     opts.facts ? `EXTRA FACTS you may use: ${opts.facts}` : '',
     opts.recentOpenings.length ? `Recent reels opened like this — do NOT open the same way:\n${opts.recentOpenings.map((o) => `- ${o}`).join('\n')}` : '',
     '',
-    'LENGTH: 11–16 lines, 110–180 words in total, under 1,600 characters.',
+    'LENGTH: 11–16 lines, 110–180 words in total, captions under 1,600 characters.',
   ].filter(Boolean).join('\n')
 }

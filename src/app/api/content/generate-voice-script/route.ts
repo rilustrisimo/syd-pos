@@ -18,10 +18,11 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { NARRATION_LANGUAGE_RULES, parseNarrationLanguage } from '@/lib/marketing/narration-language'
 import { geminiGenerate, geminiJson, GeminiError } from '@/lib/marketing/gemini'
-import { drawTreatment, formatScript, HOOKS, REEL_SCRIPT_SCHEMA, REEL_SCRIPT_SYSTEM, reelScriptPrompt, STUDIO_SCRIPT_SYSTEM, studioScriptPrompt, studioScriptSchema, type ReelScriptLine } from '@/lib/marketing/reel-script'
+import { drawTreatment, formatScripts, HOOKS, REEL_SCRIPT_SCHEMA, REEL_SCRIPT_SYSTEM, reelScriptPrompt, STUDIO_SCRIPT_SYSTEM, studioScriptPrompt, studioScriptSchema, type ReelScriptLine } from '@/lib/marketing/reel-script'
 import { STUDIO_KIT_IDS, STUDIO_KITS, studioKitsBrief } from '@/lib/marketing/studio-kits'
 import { CREATIVE_STYLES, isCreativeStyle } from '@/lib/marketing/creative-styles'
 import { CAST, type CastId } from '@/lib/marketing/cast'
+import { stripDeliveryTags } from '@/lib/marketing/voice-direction'
 import { TOPIC_BANK } from '@/lib/marketing/topic-bank'
 import { PROBLEM_BANK } from '@/lib/marketing/problem-bank'
 
@@ -101,7 +102,8 @@ export async function POST(request: Request) {
 
     const { error: updateError } = await (supabase as any)
       .from('content_suggestions')
-      .update({ voice_script })
+      // A plain voiceover has no separate on-screen script (captions follow the voice).
+      .update({ voice_script, caption_script: null })
       .eq('id', suggestion_id)
 
     if (updateError) {
@@ -130,7 +132,7 @@ function factsFor(notes: string | null): { facts: string | null; character: Cast
 async function animatedScript(db: any, suggestionId: string, language: ReturnType<typeof parseNarrationLanguage>, studio = false) {
   const { data: suggestion } = await db
     .from('content_suggestions')
-    .select('id, script, voice_script, notes, creative_style, source_product_id, idea:content_ideas(title, angle, description)')
+    .select('id, script, voice_script, caption_script, notes, creative_style, source_product_id, idea:content_ideas(title, angle, description)')
     .eq('id', suggestionId)
     .single()
   if (!suggestion) return NextResponse.json({ error: 'Post not found' }, { status: 404 })
@@ -146,9 +148,9 @@ async function animatedScript(db: any, suggestionId: string, language: ReturnTyp
   }
   // Openings of recent reel scripts, so this one starts differently.
   const { data: recent } = await db.from('content_suggestions')
-    .select('voice_script').not('voice_script', 'is', null).neq('id', suggestionId)
+    .select('voice_script, caption_script').not('voice_script', 'is', null).neq('id', suggestionId)
     .order('created_at', { ascending: false }).limit(15)
-  const recentOpenings = (recent ?? []).map((r: any) => String(r.voice_script).split(/\n|(?<=[.!?])\s/)[0].trim()).filter((o: string) => o.length > 4).slice(0, 12)
+  const recentOpenings = (recent ?? []).map((r: any) => stripDeliveryTags(String(r.caption_script || r.voice_script)).split(/\n|(?<=[.!?])\s/)[0].trim()).filter((o: string) => o.length > 4).slice(0, 12)
 
   if (studio) {
     const about = [productName, suggestion.idea?.title, suggestion.idea?.description, facts].filter(Boolean).join(' ')
@@ -164,19 +166,19 @@ async function animatedScript(db: any, suggestionId: string, language: ReturnTyp
           idea: suggestion.idea, productName, character, facts, recentOpenings,
         }),
         schema: studioScriptSchema(),
-        maxOutputTokens: 3000,
+        maxOutputTokens: 6000,
         temperature: 0.9,
       })
     } catch (err) {
       const message = err instanceof GeminiError ? err.message : 'Failed to write the reel script — try again'
       return NextResponse.json({ error: message }, { status: 502 })
     }
-    const studioLines = (result.lines ?? []).filter((l) => l?.text?.trim())
+    const studioLines = (result.lines ?? []).filter((l) => l?.caption?.trim())
     if (studioLines.length < 6) return NextResponse.json({ error: 'Gemini returned a script that is too short — try again' }, { status: 502 })
-    const voice_script = formatScript(studioLines).slice(0, 2000)
-    const { error } = await db.from('content_suggestions').update({ voice_script }).eq('id', suggestionId)
+    const scripts = formatScripts(studioLines)
+    const { error } = await db.from('content_suggestions').update(scripts).eq('id', suggestionId)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-    return NextResponse.json({ voice_script, treatment: 'Studio explainer' })
+    return NextResponse.json({ ...scripts, treatment: 'Studio explainer' })
   }
 
   let lines: ReelScriptLine[]
@@ -187,22 +189,22 @@ async function animatedScript(db: any, suggestionId: string, language: ReturnTyp
       prompt: reelScriptPrompt({
         language, treatment, hook,
         styleLabel: style ? CREATIVE_STYLES[style].label : null,
-        idea: suggestion.idea, postScript: suggestion.voice_script || suggestion.script,
+        idea: suggestion.idea, postScript: suggestion.caption_script || (suggestion.voice_script ? stripDeliveryTags(suggestion.voice_script) : suggestion.script),
         productName, character, facts, recentOpenings,
       }),
       schema: REEL_SCRIPT_SCHEMA,
-      maxOutputTokens: 3000,
+      maxOutputTokens: 6000,
       temperature: 1.0,
     })
-    lines = (result.lines ?? []).filter((l) => l?.text?.trim())
+    lines = (result.lines ?? []).filter((l) => l?.caption?.trim())
   } catch (err) {
     const message = err instanceof GeminiError ? err.message : 'Failed to write the reel script — try again'
     return NextResponse.json({ error: message }, { status: 502 })
   }
   if (lines.length < 4) return NextResponse.json({ error: 'Gemini returned a script that is too short — try again' }, { status: 502 })
 
-  const voice_script = formatScript(lines).slice(0, 2000)
-  const { error } = await db.from('content_suggestions').update({ voice_script }).eq('id', suggestionId)
+  const scripts = formatScripts(lines)
+  const { error } = await db.from('content_suggestions').update(scripts).eq('id', suggestionId)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ voice_script, treatment: treatment.label })
+  return NextResponse.json({ ...scripts, treatment: treatment.label })
 }

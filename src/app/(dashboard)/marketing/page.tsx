@@ -342,7 +342,7 @@ function SuggestionCard({ suggestion }: { suggestion: ContentSuggestion }) {
 
   function handleSynthesizeVoice() {
     synthesizeVoice.mutate({ id: suggestion.id, voice }, {
-      onSuccess: () => toast.success('Narration synthesized'),
+      onSuccess: (r) => { if (r.notice) toast.warning(r.notice); else toast.success('Narration synthesized') },
       onError: (e) => toast.error(e.message),
     })
   }
