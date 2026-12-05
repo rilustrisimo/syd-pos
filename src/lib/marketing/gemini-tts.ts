@@ -246,6 +246,6 @@ export async function synthesizeGeminiLines(lines: TtsLine[], weights: number[],
 /** Reads a short text (tricky words) once with the first usable model — for checking pronunciation. */
 export async function testVoice(text: string, voice: string, models: string[]): Promise<{ audio: PcmAudio; model: string }> {
   const usable = await usableModels(models, 1)
-  if (!usable.length) throw new GeminiTtsError('The preview voice is used up for today.', true)
+  if (!usable.length) throw new GeminiTtsError('This voice is used up for today.', true)
   return synthesizeGroup([{ speaker: 'narrator', say: text, voice }], usable, 'test-voice')
 }

@@ -69,8 +69,8 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
     onSuccess: (text) => { setScript(text); toast.success('Reel script written — edit anything, then make the narration') },
     onError: (e) => toast.error(e.message),
   })
-  // take 'preview': the lite voice (own daily allowance) to check pronunciation and tone;
-  // 'final': the main expressive voice, once the preview sounds right.
+  // take 'preview': rough draft with the lite voice (own allowance) — pacing and timing only;
+  // 'final': the main expressive voice. Tricky words are checked with "Hear it" (main voice).
   const narrate = async (take: 'preview' | 'final') => {
     setTaking(take)
     try {
@@ -79,7 +79,7 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
       }
       const r = await synthesize.mutateAsync({ id: suggestion.id, voice, take })
       if (r.notice) toast.warning(r.notice)
-      else if (take === 'preview') toast.success('Preview ready — listen below. Fix spellings or tags, then make the final narration.')
+      else if (take === 'preview') toast.success('Rough draft ready — check pacing and pauses. Pronunciation may differ in the final voice.')
       else toast.success('Narration ready — listen to it, then make the storyboard')
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to make the narration')
@@ -162,9 +162,9 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
             <VoiceSelect value={voice} onChange={setVoice} disabled={busy} />
             {expressive && (
               <Button variant="outline" size="sm" onClick={() => narrate('preview')} disabled={busy || !script.trim() || chars > 2000}
-                title="Lite voice with its own daily allowance — check pronunciation and tone first">
+                title="Lite voice with its own daily allowance — for pacing and timing only; it pronounces some words differently">
                 {taking === 'preview' ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Ear className="mr-1.5 h-4 w-4" />}
-                Preview narration
+                Rough draft
               </Button>
             )}
             <Button size="sm" onClick={() => narrate('final')} disabled={busy || !script.trim() || chars > 2000}>
@@ -176,12 +176,12 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
             <div className="space-y-2 rounded-md border bg-background p-2">
               <p className="text-[11px] text-muted-foreground">
                 Expressive voice requests today
-                {' · '}<span className={previewU?.exhausted ? 'text-destructive' : ''}>Preview: {previewU?.used ?? 0}{previewU?.limit != null ? ` of ${previewU.limit}` : ''} used</span>
+                {' · '}<span className={previewU?.exhausted ? 'text-destructive' : ''}>Draft: {previewU?.used ?? 0}{previewU?.limit != null ? ` of ${previewU.limit}` : ''} used</span>
                 {' · '}<span className={finalU?.exhausted ? 'text-destructive' : ''}>Final: {finalU?.used ?? 0}{finalU?.limit != null ? ` of ${finalU.limit}` : ''} used</span>
                 {resets && <> · resets {resets}</>}
-                {' · '}this script needs {needed} per take.
+                {' · '}this script needs {needed} per narration.
                 {(previewU?.limit == null || finalU?.limit == null) && ' (A limit shows once Google has refused a request — Google doesn’t publish free limits.)'}
-                {left(finalU) != null && left(finalU)! < needed && <span className="text-amber-700"> Not enough final requests left today — preview now, make the final after the reset.</span>}
+                {left(finalU) != null && left(finalU)! < needed && <span className="text-amber-700"> Not enough final requests left today — make the final narration after the reset.</span>}
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Input value={testText} onChange={(e) => setTestText(e.target.value)} maxLength={300} className="h-8 flex-1 min-w-48 text-xs"
@@ -193,14 +193,14 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
                 </Button>
               </div>
               {testUrl && <audio key={testUrl} src={testUrl} controls autoPlay className="w-full h-9" />}
-              <p className="text-[11px] text-muted-foreground">Word test uses 1 preview request. Nothing is saved.</p>
+              <p className="text-[11px] text-muted-foreground">Checks pronunciation with the final voice (1 final request). Test only the tricky words, then make the final narration once. Nothing is saved.</p>
             </div>
           )}
           {hasNarration && suggestion.voice_media?.storage_key && (
             <div className="space-y-1 rounded-md border bg-background p-2">
               <p className="text-xs font-medium">Listen to the narration
                 {isPreviewTake
-                  ? <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">Preview take — make the final narration when it sounds right</span>
+                  ? <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">Rough draft — pacing only; make the final narration</span>
                   : <span className="ml-2 rounded bg-green-100 px-1.5 py-0.5 text-[10px] font-medium text-green-800">Final take</span>}
               </p>
               {/* key: reload the player when a new narration is made */}

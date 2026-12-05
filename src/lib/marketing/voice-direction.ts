@@ -37,6 +37,30 @@ export function stripDeliveryTags(text: string): string {
   return text.replace(TAG_RE, ' ').replace(/\s+([,.!?…])/g, '$1').replace(/\s{2,}/g, ' ').trim()
 }
 
+// Spellings the owner checked by ear with the final voice (2026-12-05):
+//   pa → "pah", mga → "Mga", SYD → "Es-Way-Dee", graba → "grába", i-check → "I-check".
+// Applied to every voice line before Gemini reads it (AI-written or hand-edited),
+// never to the on-screen text. Add new words here after testing them with "Hear it".
+const keepCase = (match: string, spoken: string) => (match[0] === match[0].toUpperCase() ? spoken[0].toUpperCase() + spoken.slice(1) : spoken)
+const VOICE_FIXES: [RegExp, (m: string, ...g: string[]) => string][] = [
+  [/\bsydconstruct\.com\b/gi, () => 'Es-Way-Dee construct dot com'],
+  [/\bS\.?Y\.?D\b\.?(?=\W|$)/gi, () => 'Es-Way-Dee'],
+  [/(?<![\w-])pa(?![\w-])/gi, (m) => keepCase(m, 'pah')],
+  [/(?<![\w-])mga(?![\w-])/gi, () => 'Mga'],
+  [/(?<![\w-])graba(?![\w-])/gi, (m) => keepCase(m, 'grába')],
+  [/(?<![\w-])i-(?=[a-z])/g, () => 'I-'],
+]
+
+/** A voice line with the owner-checked spellings applied (tags are left alone). */
+export function voiceText(say: string): string {
+  return say.split(/(\[[^\]\n]{1,30}\])/).map((part) => {
+    if (/^\[[^\]]*\]$/.test(part)) return part
+    let t = part
+    for (const [re, fix] of VOICE_FIXES) t = t.replace(re, fix as (m: string) => string)
+    return t
+  }).join('')
+}
+
 // Sound-it-out spellings → how they're written on screen (captions sometimes
 // copy the voice spelling; this puts it back).
 const RESPELLINGS: [RegExp, string][] = [
@@ -47,6 +71,13 @@ const RESPELLINGS: [RegExp, string][] = [
   [/\bPee-?Pee-?Ar\b/gi, 'PPR'],
   [/\bDee-?Ay-?Way\b/gi, 'DIY'],
   [/\bJee-?Ay\b/gi, 'G.I.'],
+  [/(?<![\w-])pah(?![\w-])/g, 'pa'],
+  [/(?<![\w-])Pah(?![\w-])/g, 'Pa'],
+  [/grába/g, 'graba'],
+  [/Grába/g, 'Graba'],
+  // Capitals the voice needs, but not mid-sentence on screen.
+  [/(?<=[\p{Ll},] )Mga\b/gu, 'mga'],
+  [/(?<=[\p{Ll},] )I-(?=\p{Ll})/gu, 'i-'],
 ]
 
 /** On-screen text: no tags, and acronyms/website in their written form. */
@@ -76,7 +107,9 @@ PRONUNCIATION (write it the way a Filipino says it):
   Say amounts the natural Taglish way ("limang sako", "isang daan").
 - Common English words stay in English spelling (semento, sealant, roof, tiles are fine).
   Only respell an English word if a voice would clearly misread it.
-- Tagalog stays normal Tagalog spelling ("ng", "nang", "mga", "po").
+- Tagalog stays normal Tagalog spelling ("ng", "nang", "po"), except these
+  checked-by-ear spellings: "pa" → "pah", "mga" → "Mga", "graba" → "grába",
+  Tagalog i- verbs with a capital I ("I-check", "I-save").
 - No symbols the voice would read oddly (₱, %, /, &, #, emoji): write them as words.
 
 DELIVERY (no monotone robot voice):

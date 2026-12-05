@@ -4,17 +4,20 @@
 // learned: on a day it answered "rate limited", the number of successful
 // calls before that is its limit.
 //
-// Preview takes and word tests use the lite model; the final take uses the
-// main model — drafts never spend the main model's requests.
+// Rough drafts use the lite model (pacing and caption timing only — the owner
+// heard it pronounce words differently). Word tests and the final take use
+// the main model, so what you test is what the final narration says.
 
 export const TTS_PREVIEW_MODELS = ['gemini-3.8-flash-lite-tts']
+/** Word tests: the main voice only, so the pronunciation matches the final take. */
+export const TTS_TEST_MODELS = ['gemini-3.8-flash-tts']
 export const TTS_FINAL_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-3.8-flash-lite-tts']
 export const TTS_ALL_MODELS = [...new Set([...TTS_FINAL_MODELS, ...TTS_PREVIEW_MODELS])]
 
 export const TTS_MODEL_LABELS: Record<string, string> = {
   'gemini-3.8-flash-tts': 'Final voice',
   'gemini-3.1-flash-tts-preview': 'Final backup',
-  'gemini-3.8-flash-lite-tts': 'Preview voice',
+  'gemini-3.8-flash-lite-tts': 'Draft voice',
 }
 
 const PT = 'America/Los_Angeles'

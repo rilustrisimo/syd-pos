@@ -36,7 +36,7 @@ import { castVoiceFor, getNarrationVoice, type NarrationVoice } from '@/lib/mark
 import { captionLinesFor, hasCastLines, parseScriptLines, spokenText } from '@/lib/marketing/reel-script'
 import { CAST, type CastId } from '@/lib/marketing/cast'
 import { joinWav, parseWav, pcmSeconds } from '@/lib/marketing/wav'
-import { captionText, speechWeight, stripDeliveryTags } from '@/lib/marketing/voice-direction'
+import { captionText, speechWeight, stripDeliveryTags, voiceText } from '@/lib/marketing/voice-direction'
 import { fallbackCloudVoice, geminiVoiceName } from '@/lib/marketing/voices'
 import { synthesizeGeminiLines } from '@/lib/marketing/gemini-tts'
 import { TTS_FINAL_MODELS, TTS_PREVIEW_MODELS } from '@/lib/marketing/tts-quota'
@@ -183,7 +183,7 @@ async function synthesizeGemini(narrator: NarrationVoice, units: ScriptUnit[], m
   const voiceFor = (speaker: CastId | null) => speaker
     ? castVoiceFor(narrator, CAST.find((c) => c.id === speaker)?.voice ?? 'other').voice
     : narrator
-  const lines = units.map((u) => ({ speaker: u.speaker ?? 'narrator', say: u.say, voice: geminiVoiceName(voiceFor(u.speaker)) }))
+  const lines = units.map((u) => ({ speaker: u.speaker ?? 'narrator', say: voiceText(u.say), voice: geminiVoiceName(voiceFor(u.speaker)) }))
   const weights = units.map((u) => speechWeight(u.say))
   const { clips, timings, models: used } = await synthesizeGeminiLines(lines, weights, { models })
   const fmt = clips[0]
@@ -280,8 +280,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Not authorized' }, { status: 403 })
     }
 
-    // take 'preview': the lite Gemini voice only (its own daily allowance) — for checking
-    // pronunciation and tone before spending the main voice's few daily requests.
+    // take 'preview': a rough draft with the lite Gemini voice (its own daily allowance) —
+    // for pacing and caption timing only; it pronounces some words differently.
     const { suggestion_id, voice: voiceId, take: rawTake } = await request.json() as { suggestion_id?: string; voice?: string; take?: string }
     const take: 'preview' | 'final' = rawTake === 'preview' ? 'preview' : 'final'
     if (!suggestion_id) {
@@ -339,13 +339,13 @@ export async function POST(request: Request) {
         narration = result
         usedModels = result.models
         if (take === 'final' && usedModels.every((m) => TTS_PREVIEW_MODELS.includes(m))) {
-          notice = 'The final voice is used up for today, so the preview voice read this one. Make the final narration again after the reset for the best take.'
+          notice = 'The final voice is used up for today, so the draft voice read this one (some words may sound off). Make the final narration again after the reset.'
         }
       } catch (gemErr: any) {
         console.error('[synthesize-voice] Gemini TTS failed', gemErr?.message)
         // A preview never falls back: a standard voice pronounces differently, so it wouldn't be a fair check.
         if (take === 'preview') {
-          return NextResponse.json({ error: 'The preview voice is used up or busy right now. Try again later, or make the final narration.' }, { status: 429 })
+          return NextResponse.json({ error: 'The draft voice is used up or busy right now. Try again later, or make the final narration.' }, { status: 429 })
         }
         notice = 'The expressive voice is busy or at its free daily limit, so a standard voice read this one. Try again later for the expressive voice.'
       }
