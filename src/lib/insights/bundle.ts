@@ -5,7 +5,7 @@ import type { RawInsights } from './types'
 import { addDays, daysBetween, eachDay, monthKey, weekStart } from './dates'
 import { branchComparison, cashCycle, dailySeries, growth, monthly, patterns, previousRange, totals, pct } from './kpis'
 import { abcXyzMatrix, basketPairs, categoryStats, marginLeaks, priceVolume, productStats } from './products'
-import { arAging, cohorts, customerInsights, quotationConversion, segmentSummary, slipping } from './customers'
+import { arAging, cohorts, customerInsights, quotationConversion, segmentSummary, slipping, topInRange } from './customers'
 import { backtest, calendarEffects, forecastMonthly, forecastProducts, rainOutlook, seasonality } from './forecast'
 import { deadStock, reorderPlan, shrinkage, supplierPerformance } from './reorder'
 import { buildAlerts } from './alerts'
@@ -143,6 +143,7 @@ export function buildBundle(raw: RawInsights) {
       slipping: slipping(cust),
       projects: cust.filter((c) => c.segment === 'Project').sort((a, b) => b.revenue - a.revenue).slice(0, 20),
       top: cust.slice(0, 20).map((c) => ({ ...c, sharePct: pct(c.revenue, cust.reduce((a, x) => a + x.revenue, 0)) })),
+      topRange: topInRange(cust),
       ar: arAging(cust, walkinAr),
       cohorts: cohorts(raw),
       quotations: quotationConversion(raw),

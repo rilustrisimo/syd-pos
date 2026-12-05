@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useState } from 'react'
 import type { InsightsBundle } from '@/lib/insights/bundle'
 import { Kpi, MiniTable, Panel, Pill, monthName, num, peso, pctText } from './ui'
 
@@ -10,14 +11,18 @@ const SEG_TONE: Record<string, 'green' | 'blue' | 'violet' | 'amber' | 'red' | '
 
 export function CustomersTab({ b }: { b: InsightsBundle }) {
   const cu = b.customers
-  const top5Share = cu.top.slice(0, 5).reduce((a, c) => a + c.sharePct, 0)
+  const [topView, setTopView] = useState<'period' | 'all'>('period')
+  const tr = cu.topRange
+  const showPeriod = topView === 'period' && tr != null
+  const top5Share = (tr ? tr.rows : cu.top).slice(0, 5).reduce((a, c) => a + c.sharePct, 0)
+  const periodLabel = `${b.meta.from} → ${b.meta.to}`
   const arTotal = cu.ar.buckets.reduce((a, x) => a + x.amount, 0) + cu.ar.walkinAr
   const over60 = cu.ar.buckets.slice(2).reduce((a, x) => a + x.amount, 0)
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Kpi label="Named customers" value={num(cu.count)} sub={`walk-ins: ${pctText(cu.walkinShare, 0)} of sales`} />
-        <Kpi label="Top 5 customers" value={pctText(top5Share, 0)} sub="of named-customer sales" hint="High share = depending on a few accounts." />
+        <Kpi label="Top 5 customers" value={pctText(top5Share, 0)} sub={tr ? 'of named-customer sales this period' : 'of named-customer sales'} hint="High share = depending on a few accounts." />
         <Kpi label="Receivables" value={peso(arTotal)} sub={`${peso(over60, { compact: true })} over 60 days`} />
         <Kpi label="Quote → sale" value={pctText(cu.quotations.rate, 0)} sub={`${num(cu.quotations.converted)} of ${num(cu.quotations.quotes)} quotations`} />
       </div>
@@ -55,9 +60,30 @@ export function CustomersTab({ b }: { b: InsightsBundle }) {
       )}
 
       <div className="grid lg:grid-cols-2 gap-4">
-        <Panel title="Top 20 customers">
-          <MiniTable head={['Customer', 'Segment', 'Revenue', 'Share', 'Profit', 'Buys']}
-            rows={cu.top.map((c) => [<Link key={c.customer_id} href={`/customers/${c.customer_id}`} className="hover:underline">{c.name}</Link>, <Pill key="s" tone={SEG_TONE[c.segment]}>{c.segment}</Pill>, peso(c.revenue), pctText(c.sharePct), peso(c.profit), num(c.buy_days)])} />
+        <Panel
+          title={showPeriod ? 'Top customers this period' : 'Top 20 customers (all time)'}
+          takeaway={topView === 'period'
+            ? (tr ? `${periodLabel} · ${num(tr.buyers)} named customers bought ${peso(tr.total)}. Change the dates above to rank another period.`
+              : 'Run migration 00119 in the Supabase SQL editor to rank by the selected dates. Showing all-time totals for now.')
+            : 'All purchases since records began. Segment is based on the full history.'}
+          action={
+            <div className="flex rounded-md border text-xs overflow-hidden shrink-0">
+              {(['period', 'all'] as const).map((v) => (
+                <button key={v} type="button" onClick={() => setTopView(v)}
+                  className={`px-2 py-1 ${topView === v ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted/50'}`}>
+                  {v === 'period' ? 'This period' : 'All time'}
+                </button>
+              ))}
+            </div>
+          }>
+          {showPeriod ? (
+            <MiniTable head={['Customer', 'Segment', 'Sales', 'Share', 'Profit', 'Orders', 'Owes']} align={['l', 'l', 'r', 'r', 'r', 'r', 'r']}
+              rows={tr!.rows.map((c) => [<Link key={c.customer_id} href={`/customers/${c.customer_id}`} className="hover:underline">{c.name}</Link>, <Pill key="s" tone={SEG_TONE[c.segment]}>{c.segment}</Pill>, peso(c.periodRevenue), pctText(c.sharePct), peso(c.periodProfit), num(c.periodOrders), c.open_ar > 0.009 ? peso(c.open_ar) : '—'])}
+              empty="No named-customer sales in this period." />
+          ) : (
+            <MiniTable head={['Customer', 'Segment', 'Revenue', 'Share', 'Profit', 'Buys']}
+              rows={cu.top.map((c) => [<Link key={c.customer_id} href={`/customers/${c.customer_id}`} className="hover:underline">{c.name}</Link>, <Pill key="s" tone={SEG_TONE[c.segment]}>{c.segment}</Pill>, peso(c.revenue), pctText(c.sharePct), peso(c.profit), num(c.buy_days)])} />
+          )}
         </Panel>
         <div className="space-y-4">
           <Panel title="Receivables aging (utang)" takeaway={over60 > 0 ? `${peso(over60)} is over 60 days old. Old utang is the hardest to collect.` : 'All utang is under 60 days.'}>

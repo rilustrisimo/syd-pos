@@ -103,7 +103,13 @@ export function buildMarkdown(b: InsightsBundle, opts: { compact?: boolean; stor
   out.push(`## Customers`)
   out.push(`Walk-in share of sales: ${p1(b.customers.walkinShare)}. Quotation → sale conversion: ${p1(b.customers.quotations.rate)} of quotes (${p1(b.customers.quotations.amountRate)} of quoted value).\n`)
   out.push(table(['Segment', 'Customers', 'Revenue (YTD)', 'Revenue last 90d', 'Meaning'], b.customers.segments.map((s) => [s.segment, s.count, peso(s.revenue), peso(s.rev90), SEGMENT_HELP[s.segment]])))
-  out.push(`### Top customers`)
+  const tr = b.customers.topRange
+  if (tr) {
+    out.push(`### Top customers in the selected period (${b.meta.from} to ${b.meta.to}): ${tr.buyers} named buyers, ${peso(tr.total)}`)
+    out.push(table(['Customer', 'Type', 'Segment', 'Sales (period)', 'Share', 'Gross profit (period)', 'Orders (period)', 'Owes now'],
+      tr.rows.slice(0, opts.compact ? 10 : 20).map((x) => [x.name, x.customer_type, x.segment, peso(x.periodRevenue), p1(x.sharePct), peso(x.periodProfit), x.periodOrders, peso(x.open_ar)])))
+  }
+  out.push(`### Top customers (all time)`)
   out.push(table(['Customer', 'Type', 'Segment', 'Revenue', 'Share', 'Profit', 'Purchase days', 'Last purchase', 'Usual gap (days)', 'Trend 90d', 'Owes'],
     b.customers.top.slice(0, opts.compact ? 10 : 20).map((x) => [x.name, x.customer_type, x.segment, peso(x.revenue), p1(x.sharePct), peso(x.profit), x.buy_days, x.last_date, x.cadenceDays ?? '—', p1(x.trendPct), peso(x.open_ar)])))
   if (b.customers.projects.length) {
@@ -239,7 +245,7 @@ export function buildCsvs(b: InsightsBundle, raw: RawInsights): Record<string, s
         .filter((r) => r.qty_base !== 0 || r.days_out_of_stock > 0)
     })),
     'products_abcxyz.csv': csv(b.products.all.map((p) => ({ product: p.name, code: p.code, category: p.category, abc: p.abc, xyz: p.xyz, cv: p.cv, qty: p.qty, unit: p.uom, revenue: p.revenue, cogs: p.cogs, gross_profit: p.profit, margin_pct: p.marginPct, revenue_share_pct: p.sharePct, orders: p.orders, below_cost_lines: p.belowCostLines, below_cost_loss: p.belowCostLoss, discounts: p.discounts }))),
-    'customers_rfm.csv': csv(b.customers.list.map((c) => ({ customer: c.name, type: c.customer_type, phone: c.phone, segment: c.segment, r: c.r, f: c.f, m: c.m, first_purchase: c.first_date, last_purchase: c.last_date, days_since: c.recencyDays, usual_gap_days: c.cadenceDays, overdue_ratio: c.overdueRatio, purchase_days: c.buy_days, revenue: c.revenue, profit: c.profit, revenue_last_90d: c.rev_90, revenue_prev_90d: c.rev_prev_90, trend_pct: c.trendPct, owes: c.open_ar, oldest_unpaid_days: c.arAgeDays, credit_limit: c.credit_limit, over_limit: c.overLimit }))),
+    'customers_rfm.csv': csv(b.customers.list.map((c) => ({ customer: c.name, type: c.customer_type, phone: c.phone, segment: c.segment, r: c.r, f: c.f, m: c.m, first_purchase: c.first_date, last_purchase: c.last_date, days_since: c.recencyDays, usual_gap_days: c.cadenceDays, overdue_ratio: c.overdueRatio, purchase_days: c.buy_days, revenue: c.revenue, profit: c.profit, period_revenue: c.range_revenue ?? '', period_profit: c.range_profit ?? '', period_orders: c.range_orders ?? '', revenue_last_90d: c.rev_90, revenue_prev_90d: c.rev_prev_90, trend_pct: c.trendPct, owes: c.open_ar, oldest_unpaid_days: c.arAgeDays, credit_limit: c.credit_limit, over_limit: c.overLimit }))),
     'ar_open.csv': csv(b.customers.list.filter((c) => c.open_ar > 0.009).map((c) => ({ customer: c.name, phone: c.phone, owes: c.open_ar, oldest_unpaid: c.oldest_unpaid, age_days: c.arAgeDays, credit_limit: c.credit_limit, over_limit: c.overLimit }))),
     'inventory_snapshot.csv': csv(b.inventory.reorder.map((r) => ({ product: r.name, code: r.code, category: r.category, unit: r.uom, abc: r.abc, on_hand: r.onHand, investor_qty: r.investorQty, stock_value: r.stockValue, daily_demand: r.dailyDemand, days_of_cover: r.daysOfCover, lead_days: r.leadDays, safety_stock: r.safetyStock, reorder_point: r.reorderPoint, order_up_to: r.orderUpTo, suggest_qty: r.suggestQty, suggest_value: r.suggestValue, stockout_days_90: r.stockoutDays90, lost_sales_90: r.lostSales90, last_sale: r.lastSale, status: r.status, stock_type: r.stockType, stock_type_reason: r.stockReason ?? '', requests_90: r.requests90 }))),
     'forecast_product_4w.csv': csv(b.forecast.products.flatMap((p) => p.weeks.map((w) => ({ product: p.name, category: p.category, unit: p.uom, pattern: p.cls, week_start: w.week, forecast_qty: w.qty, low_80: w.lo, high_80: w.hi })))),

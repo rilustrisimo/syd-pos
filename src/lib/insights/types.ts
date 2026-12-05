@@ -28,6 +28,8 @@ export interface CustomerRow {
   first_date: string | null; last_date: string | null
   orders: number; buy_days: number; revenue: number; profit: number
   rev_90: number; rev_prev_90: number
+  /** Totals inside the selected date range (migration 00119; undefined before it's run). */
+  range_orders?: number; range_revenue?: number; range_profit?: number
   median_gap_days: number | null; open_ar: number; oldest_unpaid: string | null
 }
 export interface CustomerMonthRow { customer_id: string; month: string; revenue: number; orders: number }

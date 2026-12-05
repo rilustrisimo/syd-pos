@@ -143,3 +143,25 @@ export function quotationConversion(raw: RawInsights) {
   const ca = rows.reduce((a, r) => a + r.converted_amount, 0)
   return { rows, rate: q ? (c / q) * 100 : 0, amountRate: qa ? (ca / qa) * 100 : 0, quotes: q, converted: c }
 }
+
+/**
+ * Top 20 named customers by sales inside the selected date range, with share
+ * of named-customer sales in that range. null until migration 00119 adds the
+ * range totals (the UI then explains why).
+ */
+export function topInRange(cust: CustomerInsight[]) {
+  if (!cust.some((c) => c.range_revenue !== undefined)) return null
+  const buyers = cust.filter((c) => (c.range_revenue ?? 0) > 0.009)
+  const total = buyers.reduce((a, c) => a + (c.range_revenue ?? 0), 0)
+  return {
+    buyers: buyers.length,
+    total,
+    rows: [...buyers].sort((a, b) => (b.range_revenue ?? 0) - (a.range_revenue ?? 0)).slice(0, 20).map((c) => ({
+      ...c,
+      periodRevenue: c.range_revenue ?? 0,
+      periodProfit: c.range_profit ?? 0,
+      periodOrders: c.range_orders ?? 0,
+      sharePct: total > 0 ? ((c.range_revenue ?? 0) / total) * 100 : 0,
+    })),
+  }
+}

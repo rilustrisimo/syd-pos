@@ -60,7 +60,7 @@ export function downloadInsightsPdf(b: InsightsBundle, brief: InsightsBrief | nu
   heading('Top products')
   tbl(['Product', 'Class', 'Qty', 'Revenue', 'Margin'], b.products.top.slice(0, 15).map((p) => [p.name, `${p.abc ?? ''}${p.xyz ?? ''}`, `${n1(p.qty)} ${p.uom}`, peso(p.revenue), p1(p.marginPct)]))
   heading('Top customers')
-  tbl(['Customer', 'Segment', 'Revenue', 'Owes'], b.customers.top.slice(0, 12).map((x) => [x.name, x.segment, peso(x.revenue), peso(x.open_ar)]))
+  tbl(['Customer', 'Segment', 'Revenue', 'Owes'], (b.customers.topRange?.rows.map((x) => [x.name, x.segment, peso(x.periodRevenue), peso(x.open_ar)]) ?? b.customers.top.map((x) => [x.name, x.segment, peso(x.revenue), peso(x.open_ar)])).slice(0, 12))
   if (b.products.leaks.length) { heading('Margin leaks'); tbl(['Product', 'Issue', 'Detail', 'At stake'], b.products.leaks.slice(0, 12).map((l) => [l.name, l.kind.replace(/_/g, ' '), l.detail, peso(l.impact)])) }
 
   heading('Inventory health')
