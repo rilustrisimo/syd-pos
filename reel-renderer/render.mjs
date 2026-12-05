@@ -140,7 +140,14 @@ export async function runJob(jobId, { runner = process.env.GITHUB_RUN_URL || nul
       .update({ creative_media_id: media.id }).eq('id', job.suggestion_id)
     if (attachErr) throw new Error(`Attaching the video failed: ${attachErr.message}`)
 
-    await update({ status: 'done', output_media_id: media.id, finished_at: new Date().toISOString() })
+    // Retry the final status write so a network blip doesn't leave the app
+    // showing "Rendering…" for a video that's already uploaded and attached.
+    for (let i = 0; ; i++) {
+      const { error: doneErr } = await update({ status: 'done', output_media_id: media.id, finished_at: new Date().toISOString() }).then((r) => r, (e) => ({ error: e }))
+      if (!doneErr) break
+      if (i >= 5) throw new Error(`Marking the job done failed: ${doneErr.message}`)
+      await new Promise((r) => setTimeout(r, 3000 * (i + 1)))
+    }
     console.log(`Done: ${key} (${Math.round(body.byteLength / 1024)} KB)`)
   } catch (err) {
     await update({ status: 'failed', error: String(err.message || err).slice(0, 500), finished_at: new Date().toISOString() })

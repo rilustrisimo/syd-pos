@@ -32,17 +32,31 @@ const HEARTBEAT_MS = 15000
 const MAX_AGE_MS = 6 * 60 * 60 * 1000
 let busy = null
 let stopping = false
+// Network blips (Wi-Fi drop, sleep/wake) show up as "fetch failed". Log the
+// first one and the recovery instead of one line per poll; the loop retries.
+let offlineSince = null
+function netError(where, msg) {
+  if (!/fetch failed|ENOTFOUND|ECONNRESET|ETIMEDOUT|network/i.test(msg)) { console.error(`${where}:`, msg); return }
+  if (!offlineSince) { offlineSince = Date.now(); console.error(`[${new Date().toLocaleTimeString()}] can't reach Supabase (${msg}) — retrying until the network is back`) }
+}
+function netOk() {
+  if (offlineSince) { console.log(`[${new Date().toLocaleTimeString()}] back online after ${((Date.now() - offlineSince) / 1000).toFixed(0)}s`); offlineSince = null }
+}
 
 async function heartbeat() {
   const { error } = await supabase.from('reel_workers').upsert({ id: NAME, last_seen: new Date().toISOString(), busy_job: busy, info: { version: 1, platform: process.platform } })
-  if (error) console.error('heartbeat:', error.message, /reel_workers/.test(error.message) ? '(run migration 00118)' : '')
+  if (error) {
+    if (/reel_workers/.test(error.message)) console.error('heartbeat:', error.message, '(run migration 00118)')
+    else netError('heartbeat', error.message)
+  } else netOk()
 }
 
 async function claimNext() {
   const since = new Date(Date.now() - MAX_AGE_MS).toISOString()
   const { data: queued, error } = await supabase.from('reel_render_jobs')
     .select('id').eq('status', 'queued').gte('created_at', since).order('created_at').limit(3)
-  if (error) { console.error('poll:', error.message); return null }
+  if (error) { netError('poll', error.message); return null }
+  netOk()
   for (const { id } of queued ?? []) {
     const { data: got } = await supabase.from('reel_render_jobs')
       .update({ status: 'rendering', started_at: new Date().toISOString(), error: null, github_run_url: `local:${NAME}` })
@@ -55,7 +69,7 @@ async function claimNext() {
 async function loop() {
   while (!stopping) {
     if (!busy) {
-      const id = await claimNext().catch((e) => { console.error(e.message); return null })
+      const id = await claimNext().catch((e) => { netError('poll', e.message); return null })
       if (id) {
         busy = id
         await heartbeat()
