@@ -92,5 +92,3 @@ DELIVERY (no monotone robot voice):
 - Questions end with "?" and excitement with "!" so the voice rises naturally.
 - Never put the speaker's name or stage directions in "say" or "caption".`
 
-/** Gemini TTS voices for narration (free tier, Gemini API key — no Cloud billing). */
-export const GEMINI_TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview']

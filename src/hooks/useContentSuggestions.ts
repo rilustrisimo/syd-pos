@@ -6,6 +6,7 @@ import type { ContentAudience, ContentFormat } from '@/hooks/useContentIdeas'
 import type { ReelTimeline } from '@/lib/marketing/reel-timeline'
 import type { CreativeStyle } from '@/lib/marketing/creative-styles'
 import type { Storyboard } from '@/lib/marketing/reel-styles'
+import type { TtsUsage } from '@/lib/marketing/tts-quota'
 
 // One caption chunk of the synthesized narration and when it starts
 // (seconds into the audio), from Google TTS SSML mark timepoints.
@@ -67,7 +68,7 @@ export interface ContentSuggestion {
     planned_for: string | null
   } | null
   creative_media?: { id: string; media_type: string; storage_key: string; original_filename: string } | null
-  voice_media?: { id: string; media_type: string; storage_key: string } | null
+  voice_media?: { id: string; media_type: string; storage_key: string; original_filename?: string | null } | null
 }
 
 const keys = {
@@ -88,7 +89,7 @@ export function useContentSuggestions(statusFilter?: SuggestionStatus) {
           source_media:content_media!content_suggestions_source_media_id_fkey(id, media_type, storage_key, original_filename),
           source_idea:content_ideas(id, title, creative_prompt, stock_keywords, hashtags, tags, best_time, purpose, planned_for),
           creative_media:content_media!content_suggestions_creative_media_id_fkey(id, media_type, storage_key, original_filename),
-          voice_media:content_media!content_suggestions_voice_media_id_fkey(id, media_type, storage_key)
+          voice_media:content_media!content_suggestions_voice_media_id_fkey(id, media_type, storage_key, original_filename)
         `)
         .order('created_at', { ascending: false })
 
@@ -200,19 +201,21 @@ export function useSaveVoiceScript() {
 export function useSynthesizeVoice() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, voice }: { id: string; voice?: string }) => {
+    // take 'preview': the lite Gemini voice (own daily allowance) for checking before the final take.
+    mutationFn: async ({ id, voice, take }: { id: string; voice?: string; take?: 'preview' | 'final' }) => {
       const res = await fetch('/api/content/synthesize-voice', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ suggestion_id: id, voice }),
+        body: JSON.stringify({ suggestion_id: id, voice, take }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to synthesize narration')
-      return data as { media: unknown; notice?: string | null }
+      return data as { media: unknown; notice?: string | null; take?: 'preview' | 'final' }
     },
-    onSuccess: () => {
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: keys.all })
       qc.invalidateQueries({ queryKey: ['content_media'] })
+      qc.invalidateQueries({ queryKey: ['voice-usage'] })
     },
   })
 }
@@ -299,5 +302,36 @@ export function useDeleteContentSuggestion() {
       if (error) throw new Error(error.message)
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+  })
+}
+
+/** Today's Gemini voice requests per model, with learned daily limits. */
+export function useVoiceUsage(enabled = true) {
+  return useQuery({
+    queryKey: ['voice-usage'],
+    enabled,
+    staleTime: 30_000,
+    queryFn: async () => {
+      const res = await fetch('/api/content/voice-usage')
+      if (!res.ok) throw new Error('Failed to load voice usage')
+      return res.json() as Promise<TtsUsage>
+    },
+  })
+}
+
+/** Reads a few words with the preview voice; returns an object URL for an <audio>. */
+export function useTestVoice() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ text, voice }: { text: string; voice: string }) => {
+      const res = await fetch('/api/content/test-voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, voice }),
+      })
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Voice test failed')
+      return URL.createObjectURL(await res.blob())
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['voice-usage'] }),
   })
 }

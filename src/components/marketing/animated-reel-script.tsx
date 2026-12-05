@@ -7,16 +7,18 @@
 // see). Staff edit both, then the narration is made — cast lines in a
 // second voice, captions timed line by line.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { ChevronDown, ChevronUp, Loader2, Mic, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronUp, Ear, Loader2, Mic, Sparkles } from 'lucide-react'
 import type { ContentSuggestion } from '@/hooks/useContentSuggestions'
-import { useGenerateVoiceScript, useSaveVoiceScript, useSynthesizeVoice } from '@/hooks/useContentSuggestions'
+import { useGenerateVoiceScript, useSaveVoiceScript, useSynthesizeVoice, useTestVoice, useVoiceUsage } from '@/hooks/useContentSuggestions'
+import { Input } from '@/components/ui/input'
+import { requestsNeeded, TTS_FINAL_MODELS, TTS_PREVIEW_MODELS, type TtsModelUsage } from '@/lib/marketing/tts-quota'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { VoiceSelect } from '@/components/marketing/voice-select'
 import { NarrationLanguageSelect } from '@/components/marketing/narration-language-select'
-import { defaultVoiceFor } from '@/lib/marketing/voices'
+import { defaultVoiceFor, getNarrationVoice } from '@/lib/marketing/voices'
 import { parseNarrationLanguage, type NarrationLanguage } from '@/lib/marketing/narration-language'
 import { parseScriptLines } from '@/lib/marketing/reel-script'
 import { DELIVERY_TAGS, captionText, stripDeliveryTags } from '@/lib/marketing/voice-direction'
@@ -41,7 +43,14 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
   if (saved !== suggestion.voice_script) { setSaved(suggestion.voice_script); setScript(suggestion.voice_script ?? '') }
   const [savedCaptions, setSavedCaptions] = useState(suggestion.caption_script)
   if (savedCaptions !== suggestion.caption_script) { setSavedCaptions(suggestion.caption_script); setCaptions(suggestion.caption_script ?? '') }
+  const testVoice = useTestVoice()
+  const usage = useVoiceUsage(open)
+  const [testText, setTestText] = useState('')
+  const [testUrl, setTestUrl] = useState<string | null>(null)
+  useEffect(() => () => { if (testUrl) URL.revokeObjectURL(testUrl) }, [testUrl])
+  const [taking, setTaking] = useState<'preview' | 'final' | null>(null)
   const busy = generate.isPending || save.isPending || synthesize.isPending
+  const expressive = getNarrationVoice(voice).kind === 'gemini'
 
   const lines = parseScriptLines(script)
   const captionLines = parseScriptLines(captions)
@@ -51,6 +60,7 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
   const castLines = lines.filter((l) => l.speaker).length
   const chars = spoken.reduce((a, t) => a + t.length, 0)
   const aligned = !captions.trim() || captionLines.length === lines.length
+  const needed = requestsNeeded(lines.map((l) => l.speaker))
   const speakerMismatch = aligned && captions.trim() ? captionLines.findIndex((l, i) => l.speaker !== lines[i]?.speaker) : -1
   // Captions from the voice script with tags removed (a starting point when writing your own).
   const copyFromVoice = () => setCaptions(script.split(/\n+/).map((l) => captionText(l)).filter(Boolean).join('\n'))
@@ -59,19 +69,34 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
     onSuccess: (text) => { setScript(text); toast.success('Reel script written — edit anything, then make the narration') },
     onError: (e) => toast.error(e.message),
   })
-  const narrate = async () => {
+  // take 'preview': the lite voice (own daily allowance) to check pronunciation and tone;
+  // 'final': the main expressive voice, once the preview sounds right.
+  const narrate = async (take: 'preview' | 'final') => {
+    setTaking(take)
     try {
       if (script !== (suggestion.voice_script ?? '') || captions !== (suggestion.caption_script ?? '')) {
         await save.mutateAsync({ id: suggestion.id, voice_script: script, caption_script: captions.trim() ? captions : null })
       }
-      const r = await synthesize.mutateAsync({ id: suggestion.id, voice })
+      const r = await synthesize.mutateAsync({ id: suggestion.id, voice, take })
       if (r.notice) toast.warning(r.notice)
+      else if (take === 'preview') toast.success('Preview ready — listen below. Fix spellings or tags, then make the final narration.')
       else toast.success('Narration ready — listen to it, then make the storyboard')
-      setOpen(false)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to make the narration')
+    } finally {
+      setTaking(null)
     }
   }
+  const hear = () => testVoice.mutate({ text: testText, voice }, {
+    onSuccess: (url) => setTestUrl(url),
+    onError: (e) => toast.error(e.message),
+  })
+  const isPreviewTake = /-preview-/.test(suggestion.voice_media?.original_filename ?? '')
+  const pick = (models: string[]) => usage.data?.models.find((m) => models.includes(m.model))
+  const left = (u?: TtsModelUsage) => (u && u.limit != null ? Math.max(0, u.limit - u.used) : null)
+  const previewU = pick(TTS_PREVIEW_MODELS)
+  const finalU = pick(TTS_FINAL_MODELS)
+  const resets = usage.data ? new Date(usage.data.resetsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''
 
   return (
     <div className="rounded-lg border bg-slate-50/60">
@@ -135,14 +160,49 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
               {script.trim() ? 'Rewrite reel script' : 'Write reel script'}
             </Button>
             <VoiceSelect value={voice} onChange={setVoice} disabled={busy} />
-            <Button size="sm" onClick={narrate} disabled={busy || !script.trim() || chars > 2000}>
-              {synthesize.isPending || save.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Mic className="mr-1.5 h-4 w-4" />}
-              {hasNarration ? 'Remake narration' : 'Make narration'}
+            {expressive && (
+              <Button variant="outline" size="sm" onClick={() => narrate('preview')} disabled={busy || !script.trim() || chars > 2000}
+                title="Lite voice with its own daily allowance — check pronunciation and tone first">
+                {taking === 'preview' ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Ear className="mr-1.5 h-4 w-4" />}
+                Preview narration
+              </Button>
+            )}
+            <Button size="sm" onClick={() => narrate('final')} disabled={busy || !script.trim() || chars > 2000}>
+              {taking === 'final' ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Mic className="mr-1.5 h-4 w-4" />}
+              {expressive ? 'Make final narration' : hasNarration ? 'Remake narration' : 'Make narration'}
             </Button>
           </div>
+          {expressive && (
+            <div className="space-y-2 rounded-md border bg-background p-2">
+              <p className="text-[11px] text-muted-foreground">
+                Expressive voice requests today
+                {' · '}<span className={previewU?.exhausted ? 'text-destructive' : ''}>Preview: {previewU?.used ?? 0}{previewU?.limit != null ? ` of ${previewU.limit}` : ''} used</span>
+                {' · '}<span className={finalU?.exhausted ? 'text-destructive' : ''}>Final: {finalU?.used ?? 0}{finalU?.limit != null ? ` of ${finalU.limit}` : ''} used</span>
+                {resets && <> · resets {resets}</>}
+                {' · '}this script needs {needed} per take.
+                {(previewU?.limit == null || finalU?.limit == null) && ' (A limit shows once Google has refused a request — Google doesn’t publish free limits.)'}
+                {left(finalU) != null && left(finalU)! < needed && <span className="text-amber-700"> Not enough final requests left today — preview now, make the final after the reset.</span>}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input value={testText} onChange={(e) => setTestText(e.target.value)} maxLength={300} className="h-8 flex-1 min-w-48 text-xs"
+                  placeholder="Test tricky words: Es-Way-Dee, Jee-Ay sheet, Talakag, alas-sais" disabled={testVoice.isPending}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && testText.trim()) hear() }} />
+                <Button variant="outline" size="sm" onClick={hear} disabled={testVoice.isPending || !testText.trim()}>
+                  {testVoice.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Ear className="mr-1.5 h-4 w-4" />}
+                  Hear it
+                </Button>
+              </div>
+              {testUrl && <audio key={testUrl} src={testUrl} controls autoPlay className="w-full h-9" />}
+              <p className="text-[11px] text-muted-foreground">Word test uses 1 preview request. Nothing is saved.</p>
+            </div>
+          )}
           {hasNarration && suggestion.voice_media?.storage_key && (
             <div className="space-y-1 rounded-md border bg-background p-2">
-              <p className="text-xs font-medium">Listen to the narration</p>
+              <p className="text-xs font-medium">Listen to the narration
+                {isPreviewTake
+                  ? <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">Preview take — make the final narration when it sounds right</span>
+                  : <span className="ml-2 rounded bg-green-100 px-1.5 py-0.5 text-[10px] font-medium text-green-800">Final take</span>}
+              </p>
               {/* key: reload the player when a new narration is made */}
               <audio key={suggestion.voice_media.storage_key} src={getContentMediaUrl(suggestion.voice_media.storage_key)} controls preload="none" className="w-full h-9" />
               <p className="text-[11px] text-muted-foreground">

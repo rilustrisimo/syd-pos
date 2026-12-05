@@ -7,16 +7,24 @@
 // possible (runs of lines with at most two speakers), and each line's start
 // and end inside a clip are found from the pauses between lines
 // (alignLines). Captions are then spread across each line.
+//
+// Free daily limits are small, so callers pass which models to use: the lite
+// model for previews and word tests, the main model for the final take
+// (lib/marketing/tts-quota.ts). Before starting, a model that hasn't enough
+// requests left today for the whole script is skipped, so a reel is never
+// half-made on one model.
 
-import { GEMINI_TTS_MODELS } from '@/lib/marketing/voice-direction'
-import { logAiUsage, recentlyRateLimitedModels } from '@/lib/ai-usage-log'
+import { logAiUsage } from '@/lib/ai-usage-log'
+import { createClient } from '@/lib/supabase/server'
+import { summarizeTtsUsage, TTS_ALL_MODELS, type TtsUsage } from '@/lib/marketing/tts-quota'
 import type { PcmAudio } from '@/lib/marketing/wav'
 import { parseWav } from '@/lib/marketing/wav'
 
 export interface TtsLine { speaker: string; say: string; voice: string }
 
 export class GeminiTtsError extends Error {
-  constructor(message: string, public rateLimited = false) { super(message) }
+  /** rateLimited: the model's DAILY free limit is used up. perMinute: only the per-minute limit (try again shortly). */
+  constructor(message: string, public rateLimited = false, public perMinute = false) { super(message) }
 }
 
 function toPcm(b64: string, mime: string): PcmAudio {
@@ -48,8 +56,10 @@ async function callModel(model: string, lines: TtsLine[]): Promise<PcmAudio> {
     signal: AbortSignal.timeout(50_000),
   })
   if (!res.ok) {
-    const text = (await res.text()).slice(0, 300)
-    throw new GeminiTtsError(`${model} ${res.status}: ${text}`, res.status === 429)
+    const text = await res.text()
+    // 429s name the quota hit, e.g. "...PerMinutePerProjectPerModel..." vs "...PerDay...".
+    const perMinute = res.status === 429 && /PerMinute/i.test(text)
+    throw new GeminiTtsError(`${model} ${res.status}: ${text.slice(0, 300)}`, res.status === 429 && !perMinute, perMinute)
   }
   const data = await res.json()
   const part = (data.candidates?.[0]?.content?.parts as { inlineData?: { data?: string; mimeType?: string } }[] | undefined)?.find((p) => p.inlineData?.data)
@@ -57,22 +67,52 @@ async function callModel(model: string, lines: TtsLine[]): Promise<PcmAudio> {
   return toPcm(part.inlineData!.data!, part.inlineData!.mimeType ?? '')
 }
 
-/** One clip for the given lines, trying the TTS models in order (next one on limits/errors). */
-async function synthesizeGroup(lines: TtsLine[]): Promise<{ audio: PcmAudio; model: string }> {
+/** Today's TTS usage per model (from ai_usage_log). Empty counts if the log can't be read. */
+export async function readTtsUsage(): Promise<TtsUsage> {
+  try {
+    const supabase = await createClient()
+    const { data } = await supabase
+      .from('ai_usage_log' as never)
+      .select('model, status, created_at')
+      .eq('provider', 'gemini')
+      .in('model', TTS_ALL_MODELS)
+      .gte('created_at', new Date(Date.now() - 14 * 86400_000).toISOString())
+      .limit(5000)
+    return summarizeTtsUsage((data ?? []) as { model: string; status: string; created_at: string }[])
+  } catch {
+    return summarizeTtsUsage([])
+  }
+}
+
+/**
+ * The models worth trying for `requests` requests, in order: drops models
+ * that are used up today or don't have enough requests left (when their
+ * limit is known). Empty when none can do it.
+ */
+export async function usableModels(models: string[], requests: number): Promise<string[]> {
+  const usage = await readTtsUsage()
+  return models.filter((m) => {
+    const u = usage.models.find((x) => x.model === m)
+    if (!u) return true
+    if (u.exhausted) return false
+    return u.limit == null || u.limit - u.used >= requests
+  })
+}
+
+/** One clip for the given lines, trying the given models in order (next one on limits/errors). */
+async function synthesizeGroup(lines: TtsLine[], models: string[], feature: string): Promise<{ audio: PcmAudio; model: string }> {
   if (!process.env.GEMINI_API_KEY) throw new GeminiTtsError('GEMINI_API_KEY is not configured')
   const chars = lines.reduce((a, l) => a + l.say.length, 0)
   let last: GeminiTtsError | null = null
-  // Skip models that hit their free-tier limit recently (unless all did).
-  const limited = await recentlyRateLimitedModels(20 * 60_000).catch(() => new Set<string>())
-  const models = GEMINI_TTS_MODELS.filter((m) => !limited.has(m))
-  for (const model of models.length ? models : GEMINI_TTS_MODELS) {
+  for (const model of models) {
     try {
       const audio = await callModel(model, lines)
-      await logAiUsage({ feature: 'synthesize-voice', provider: 'gemini', model, status: 'ok', characters: chars })
+      await logAiUsage({ feature, provider: 'gemini', model, status: 'ok', characters: chars })
       return { audio, model }
     } catch (e) {
       last = e instanceof GeminiTtsError ? e : new GeminiTtsError(String((e as Error)?.message ?? e))
-      await logAiUsage({ feature: 'synthesize-voice', provider: 'gemini', model, status: last.rateLimited ? 'rate_limited' : 'error', characters: chars, error: last.message.slice(0, 500) })
+      // Only a daily refusal counts as 'rate_limited' (it teaches the daily limit); per-minute is 'unavailable'.
+      await logAiUsage({ feature, provider: 'gemini', model, status: last.rateLimited ? 'rate_limited' : last.perMinute ? 'unavailable' : 'error', characters: chars, error: last.message.slice(0, 500) })
     }
   }
   throw last ?? new GeminiTtsError('Gemini TTS failed')
@@ -184,11 +224,14 @@ export function groupForRequests(lines: TtsLine[]): TtsLine[][] {
  * Synthesizes all lines; returns each request's clip and every line's
  * start/end within the joined audio (gapSeconds of silence between clips).
  */
-export async function synthesizeGeminiLines(lines: TtsLine[], weights: number[], gapSeconds = 0.3) {
+export async function synthesizeGeminiLines(lines: TtsLine[], weights: number[], opts: { models: string[]; feature?: string; gapSeconds?: number }) {
+  const gapSeconds = opts.gapSeconds ?? 0.3
   const groups = groupForRequests(lines)
+  const models = await usableModels(opts.models, groups.length)
+  if (!models.length) throw new GeminiTtsError(`Not enough voice requests left today for this script (needs ${groups.length}).`, true)
   // Free tier allows only a few requests per minute: at most 2 at a time.
   const results: { audio: PcmAudio; model: string }[] = []
-  for (let i = 0; i < groups.length; i += 2) results.push(...await Promise.all(groups.slice(i, i + 2).map(synthesizeGroup)))
+  for (let i = 0; i < groups.length; i += 2) results.push(...await Promise.all(groups.slice(i, i + 2).map((g) => synthesizeGroup(g, models, opts.feature ?? 'synthesize-voice'))))
   const timings: { start: number; end: number }[] = []
   let offset = 0, w = 0
   results.forEach((r, gi) => {
@@ -198,4 +241,11 @@ export async function synthesizeGeminiLines(lines: TtsLine[], weights: number[],
     offset += seconds + gapSeconds
   })
   return { clips: results.map((r) => r.audio), timings, models: [...new Set(results.map((r) => r.model))] }
+}
+
+/** Reads a short text (tricky words) once with the first usable model — for checking pronunciation. */
+export async function testVoice(text: string, voice: string, models: string[]): Promise<{ audio: PcmAudio; model: string }> {
+  const usable = await usableModels(models, 1)
+  if (!usable.length) throw new GeminiTtsError('The preview voice is used up for today.', true)
+  return synthesizeGroup([{ speaker: 'narrator', say: text, voice }], usable, 'test-voice')
 }
