@@ -93,7 +93,11 @@ Write like a filmmaker, not an ad copywriter:
 - Characters sound like real people: short, natural, Taglish when the
   language is Taglish. Max 14 words per character line.
 - The narrator carries the story; cast lines are 25–45% of the lines.
-- Mention SYD once or twice, naturally (Boss J can be the SYD staff), and end
+- ONE speaking character: only one cast member has lines (the main character);
+  others may be seen or mentioned by the narrator but never speak. Each extra
+  voice costs a scarce narration request.
+- Mention SYD once or twice, naturally (the narrator can say Boss J of SYD
+  helped; Boss J speaks only if Boss J is the speaking character), and end
   with a soft call to action: sydconstruct.com or calling the store ("nasa
   screen ang number") — never read out a phone number.
 - Never invent prices, discounts, delivery promises, dates, history or
@@ -155,7 +159,7 @@ export function reelScriptPrompt(opts: {
     opts.recentOpenings.length ? `Recent reels opened like this — do NOT open the same way or reuse their phrasing:\n${opts.recentOpenings.map((o) => `- ${o}`).join('\n')}` : '',
     '',
     'LENGTH: 10–16 lines, 130–200 words in total (about 45–75 seconds spoken), captions under 1,800 characters.',
-    'Use at most two cast members besides the narrator.',
+    'Exactly ONE cast member speaks besides the narrator (the main character). Other characters may appear or be mentioned, but have no lines.',
   ].filter(Boolean).join('\n')
 }
 
@@ -207,7 +211,7 @@ export const spokenText = (script: string) => parseScriptLines(script).map((l) =
 
 // ── Studio 3D explainer scripts ("Ang 5 layers ng…") ─────────────────────────
 // A narrator explains how one thing is built right, step by step, while a
-// realistic 3D model of it builds up; up to two cast members appear beside
+// realistic 3D model of it builds up; one cast member appears beside
 // the model with short lines. The model is designed afterwards from this
 // script (studio-design.ts), so any build the store's products go into works.
 
@@ -228,7 +232,7 @@ Rules:
   natural equivalent) and names the part, and optionally one short line on
   WHY it matters, (4) a recap line, (5) a soft CTA: sydconstruct.com or call
   the store ("nasa screen ang number") — never read out a phone number.
-- Cast: at most 2 cast members with 2–4 short lines in total (a reaction to
+- Cast: ONE cast member with 2–4 short lines in total (a reaction to
   the problem, a tip, the thumbs-up at the end). The narrator carries it.
 - Short, punchy, spoken sentences (max 14 words). Concrete, true, practical.
 - Only state facts from the reference notes or general, well-known good
