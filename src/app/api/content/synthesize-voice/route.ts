@@ -340,6 +340,8 @@ export async function POST(request: Request) {
         usedModels = result.models
         if (take === 'final' && usedModels.every((m) => TTS_PREVIEW_MODELS.includes(m))) {
           notice = 'The final voice is used up for today, so the draft voice read this one (some words may sound off). Make the final narration again after the reset.'
+        } else if (take === 'final' && usedModels.some((m) => TTS_PREVIEW_MODELS.includes(m))) {
+          notice = 'The final voice ran out partway, so some lines were read by the draft voice and may sound off. Make the final narration again after the reset.'
         }
       } catch (gemErr: any) {
         console.error('[synthesize-voice] Gemini TTS failed', gemErr?.message)

@@ -22,6 +22,21 @@ import { parseWav } from '@/lib/marketing/wav'
 
 export interface TtsLine { speaker: string; say: string; voice: string }
 
+/** Models that refuse multi-speaker requests ("Speech metadata is not supported"). */
+const SINGLE_SPEAKER_ONLY = new Set(['gemini-3.1-flash-tts-preview'])
+
+/**
+ * The very first words of a request are sometimes read literally when they're
+ * a tag (owner heard "Curious. Mas maraming…", Dec 2026). So the opening
+ * emotion tag of each request is dropped; sounds ([sigh]) and later tags stay.
+ */
+function withoutOpeningTag(lines: TtsLine[]): TtsLine[] {
+  if (!lines.length) return lines
+  const [first, ...rest] = lines
+  const say = first.say.replace(/^\s*\[(?!sigh|laughs|chuckles|gasp)[^\]\n]{1,30}\]\s*/i, '')
+  return [{ ...first, say: say || first.say }, ...rest]
+}
+
 export class GeminiTtsError extends Error {
   /** rateLimited: the model's DAILY free limit is used up. perMinute: only the per-minute limit (try again shortly). */
   constructor(message: string, public rateLimited = false, public perMinute = false) { super(message) }
@@ -57,9 +72,15 @@ async function callModel(model: string, lines: TtsLine[]): Promise<PcmAudio> {
   })
   if (!res.ok) {
     const text = await res.text()
-    // 429s name the quota hit, e.g. "...PerMinutePerProjectPerModel..." vs "...PerDay...".
-    const perMinute = res.status === 429 && /PerMinute/i.test(text)
-    throw new GeminiTtsError(`${model} ${res.status}: ${text.slice(0, 300)}`, res.status === 429 && !perMinute, perMinute)
+    // 429s name the quota hit and its size, e.g. quotaId "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+    // quotaValue "10". The logged message keeps them ("limit 10/day") so the app knows the real limit.
+    const quotaId = /"quotaId":\s*"([^"]+)"/.exec(text)?.[1] ?? ''
+    const quotaValue = /"quotaValue":\s*"(\d+)"/.exec(text)?.[1]
+    const perMinute = res.status === 429 && /PerMinute/i.test(quotaId || text)
+    const summary = res.status === 429 && quotaValue
+      ? `limit ${quotaValue}/${perMinute ? 'minute' : 'day'} (${quotaId})`
+      : text.slice(0, 300)
+    throw new GeminiTtsError(`${model} ${res.status}: ${summary}`, res.status === 429 && !perMinute, perMinute)
   }
   const data = await res.json()
   const part = (data.candidates?.[0]?.content?.parts as { inlineData?: { data?: string; mimeType?: string } }[] | undefined)?.find((p) => p.inlineData?.data)
@@ -73,12 +94,12 @@ export async function readTtsUsage(): Promise<TtsUsage> {
     const supabase = await createClient()
     const { data } = await supabase
       .from('ai_usage_log' as never)
-      .select('model, status, created_at')
+      .select('model, status, created_at, error')
       .eq('provider', 'gemini')
       .in('model', TTS_ALL_MODELS)
       .gte('created_at', new Date(Date.now() - 14 * 86400_000).toISOString())
       .limit(5000)
-    return summarizeTtsUsage((data ?? []) as { model: string; status: string; created_at: string }[])
+    return summarizeTtsUsage((data ?? []) as { model: string; status: string; created_at: string; error?: string | null }[])
   } catch {
     return summarizeTtsUsage([])
   }
@@ -103,10 +124,12 @@ export async function usableModels(models: string[], requests: number): Promise<
 async function synthesizeGroup(lines: TtsLine[], models: string[], feature: string): Promise<{ audio: PcmAudio; model: string }> {
   if (!process.env.GEMINI_API_KEY) throw new GeminiTtsError('GEMINI_API_KEY is not configured')
   const chars = lines.reduce((a, l) => a + l.say.length, 0)
+  const multi = new Set(lines.map((l) => l.speaker)).size > 1
+  const safe = withoutOpeningTag(lines)
   let last: GeminiTtsError | null = null
-  for (const model of models) {
+  for (const model of models.filter((m) => !(multi && SINGLE_SPEAKER_ONLY.has(m)))) {
     try {
-      const audio = await callModel(model, lines)
+      const audio = await callModel(model, safe)
       await logAiUsage({ feature, provider: 'gemini', model, status: 'ok', characters: chars })
       return { audio, model }
     } catch (e) {

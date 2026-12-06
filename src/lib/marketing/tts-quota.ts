@@ -1,8 +1,8 @@
-// Gemini TTS free-tier budget. Google doesn't publish exact free limits, and
-// each model has its own daily allowance that resets at midnight Pacific.
-// So usage is counted from our own ai_usage_log, and each model's limit is
-// learned: on a day it answered "rate limited", the number of successful
-// calls before that is its limit.
+// Gemini TTS free-tier budget. Each model has its own daily allowance that
+// resets at midnight Pacific (gemini-3.8-flash-tts: 10 requests/day, Dec 2026).
+// Usage is counted from our own ai_usage_log. The limit comes from Google's
+// refusal message ("limit 10/day", logged by gemini-tts.ts); before a model
+// has been refused once, the defaults below are used.
 //
 // Rough drafts use the lite model (pacing and caption timing only — the owner
 // heard it pronounce words differently). Word tests and the final take use
@@ -13,6 +13,9 @@ export const TTS_PREVIEW_MODELS = ['gemini-3.8-flash-lite-tts']
 export const TTS_TEST_MODELS = ['gemini-3.8-flash-tts']
 export const TTS_FINAL_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-3.8-flash-lite-tts']
 export const TTS_ALL_MODELS = [...new Set([...TTS_FINAL_MODELS, ...TTS_PREVIEW_MODELS])]
+
+/** Daily limits Google reported (used until a fresher refusal says otherwise). */
+const KNOWN_DAILY_LIMITS: Record<string, number> = { 'gemini-3.8-flash-tts': 10 }
 
 export const TTS_MODEL_LABELS: Record<string, string> = {
   'gemini-3.8-flash-tts': 'Final voice',
@@ -48,7 +51,7 @@ export interface TtsModelUsage {
 export interface TtsUsage { resetsAt: string; models: TtsModelUsage[] }
 
 /** Usage per TTS model from ai_usage_log rows (model, status, created_at) of the last 14 days. */
-export function summarizeTtsUsage(rows: { model: string; status: string; created_at: string }[], now = new Date()): TtsUsage {
+export function summarizeTtsUsage(rows: { model: string; status: string; created_at: string; error?: string | null }[], now = new Date()): TtsUsage {
   const start = quotaDayStart(now)
   const today = quotaDay(now.toISOString())
   const models = TTS_ALL_MODELS.map((model) => {
@@ -61,12 +64,13 @@ export function summarizeTtsUsage(rows: { model: string; status: string; created
       else if (r.status === 'rate_limited' && d.limitAt === null) d.limitAt = d.ok
       byDay.set(day, d)
     }
-    const learned = [...byDay.values()].map((d) => d.limitAt).filter((n): n is number => n != null && n > 0)
+    // Google's own number from the latest daily refusal; else the known default.
+    const reported = [...mine].reverse().map((r) => /limit (\d+)\/day/.exec(r.error ?? '')?.[1]).find(Boolean)
     return {
       model,
       label: TTS_MODEL_LABELS[model] ?? model,
       used: mine.filter((r) => r.status === 'ok' && new Date(r.created_at) >= start).length,
-      limit: learned.length ? Math.max(...learned) : null,
+      limit: reported ? Number(reported) : KNOWN_DAILY_LIMITS[model] ?? null,
       exhausted: byDay.get(today)?.limitAt != null,
     }
   })
