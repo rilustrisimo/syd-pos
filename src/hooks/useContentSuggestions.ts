@@ -419,3 +419,39 @@ export function useDesignSlides(ids: string[] | null | undefined) {
     staleTime: 60_000,
   })
 }
+
+/** AI photos made today and the free daily cap (Cloudflare Workers AI). */
+export function useAiImageUsage(enabled = true) {
+  return useQuery({
+    queryKey: ['ai_image_usage'],
+    queryFn: async () => {
+      const res = await fetch('/api/content/ai-image')
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to load AI image usage')
+      return data as { used: number; cap: number; configured: boolean }
+    },
+    enabled,
+    staleTime: 15_000,
+  })
+}
+
+/** Makes one AI photo (saved to the media library) for a design slide. */
+export function useGenerateAiImage() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (prompt: string) => {
+      const res = await fetch('/api/content/ai-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'AI image failed')
+      return data as { url: string; used: number; cap: number }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['ai_image_usage'] })
+      qc.invalidateQueries({ queryKey: ['content_media'] })
+    },
+  })
+}

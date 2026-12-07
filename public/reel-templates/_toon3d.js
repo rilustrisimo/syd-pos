@@ -900,7 +900,8 @@ function toon3dStart() {
       items.push(it)
       if (parent === g) placed.push(holder)
       // Name tag above it (not for objects in hands).
-      const label = p.label || (p.id === data.product?.prop && data.product?.name && p.highlight !== 'warn' ? data.product.name : LABELS[p.id])
+      // noLabel: post-image stills (the designer adds its own text).
+      const label = p.noLabel ? null : p.label || (p.id === data.product?.prop && data.product?.name && p.highlight !== 'warn' ? data.product.name : LABELS[p.id])
       if (label && parent === g && (sc.role !== 'cta' || p.label)) {
         const bb = new THREE.Box3().setFromObject(holder)
         const kind = p.highlight === 'warn' ? 'warn' : p.highlight === 'ok' ? 'ok' : null

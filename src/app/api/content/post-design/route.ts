@@ -54,7 +54,7 @@ export async function POST(request: Request) {
       redesigned = true
     }
 
-    const design = await fillDesignPhotos(db, designFromSpec(spec!), s.source_product_id)
+    const design = await fillDesignPhotos(db, designFromSpec(spec!), s.source_product_id, auth.userId)
     const { error: saveErr } = await db.from('content_suggestions').update({ post_design: design }).eq('id', s.id)
     if (saveErr) return NextResponse.json({ error: /post_design/.test(saveErr.message) ? NEEDS_MIGRATION : saveErr.message }, { status: 500 })
 

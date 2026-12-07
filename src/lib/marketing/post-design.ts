@@ -23,7 +23,7 @@ export const DESIGN_SIZE = { width: 1080, height: 1350 } as const
 export interface DesignImage {
   url: string
   thumb?: string
-  source: 'product' | 'library' | 'pexels' | 'pixabay' | 'unsplash'
+  source: 'product' | 'library' | 'pexels' | 'pixabay' | 'unsplash' | 'ai'
   credit?: string | null
   /** Unsplash: "register a download" URL, called when the design is rendered. */
   downloadLocation?: string
@@ -43,6 +43,8 @@ export interface DesignSlide {
   bg: BrandColor
   imageKind: CanvaSlide['image_kind']
   photoSearch: string
+  /** For AI photos: what the picture shows (Gemini's image prompt, editable). */
+  aiPrompt?: string
   images: DesignImage[]
   texts: DesignText[]
   icons: { key: DesignIconKey; color: BrandColor }[]
@@ -91,6 +93,7 @@ export function designFromSpec(saved: SavedDesignSpec): PostDesign {
       bg: isColor(s.background_color) ? s.background_color : 'slate',
       imageKind: s.image_kind ?? 'none',
       photoSearch: (s.photo_search || '').trim() || (s.image_kind === 'stock_photo' ? s.image_description.slice(0, 40) : ''),
+      ...(s.image_kind === 'ai_image' && s.image_description?.trim() ? { aiPrompt: s.image_description.trim().slice(0, 600) } : {}),
       images: [],
       texts: (s.texts ?? []).filter((t) => t.text?.trim()).slice(0, 7).map((t) => {
         const role = isRole(t.role) ? t.role : 'body'
@@ -117,10 +120,11 @@ export function sanitizeDesign(raw: unknown): PostDesign | null {
     bg: isColor(s.bg) ? s.bg : 'slate',
     imageKind: (['product_photo', 'ai_image', 'stock_photo', 'none'] as const).includes(s.imageKind) ? s.imageKind : 'none',
     photoSearch: String(s.photoSearch ?? '').slice(0, 80),
+    ...(typeof s.aiPrompt === 'string' && s.aiPrompt.trim() ? { aiPrompt: s.aiPrompt.slice(0, 600) } : {}),
     images: (Array.isArray(s.images) ? s.images : []).filter((i) => typeof i?.url === 'string' && /^https:\/\//.test(i.url)).slice(0, 4).map((i) => ({
       url: i.url,
       thumb: typeof i.thumb === 'string' ? i.thumb : undefined,
-      source: (['product', 'library', 'pexels', 'pixabay', 'unsplash'] as const).includes(i.source) ? i.source : 'library',
+      source: (['product', 'library', 'pexels', 'pixabay', 'unsplash', 'ai'] as const).includes(i.source) ? i.source : 'library',
       credit: typeof i.credit === 'string' ? i.credit.slice(0, 120) : null,
       downloadLocation: typeof i.downloadLocation === 'string' && /^https:\/\/api\.unsplash\.com\//.test(i.downloadLocation) ? i.downloadLocation : undefined,
     })),

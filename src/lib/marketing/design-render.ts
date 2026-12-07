@@ -9,6 +9,10 @@ import { AwsClient } from 'aws4fetch'
 import { DESIGN_FONTS, renderSlide } from '@/lib/marketing/post-slide'
 import { DESIGN_SIZE, photosWanted, type DesignImage, type PostDesign } from '@/lib/marketing/post-design'
 import { searchPexels, searchPixabay, searchUnsplash, type StockSearchResult } from '@/lib/marketing/stock-providers'
+import { aiImagesConfigured, generateAiImage } from '@/lib/marketing/ai-image'
+
+/** AI photos one new design may make on its own (the rest of the daily cap stays for the picker). */
+const AUTO_AI_PER_DESIGN = 3
 
 // ── Photos for a new design ──────────────────────────────────────
 
@@ -22,10 +26,12 @@ const fromStock = (r: StockSearchResult): DesignImage => ({
 
 /**
  * Fills each slide with the photos its layout shows: SYD's own product
- * photos for product slides, else free stock photos (Pexels, then Unsplash,
- * then Pixabay) for the slide's search words — no photo used twice.
+ * photos for product slides, an AI photo (Cloudflare FLUX, free daily cap)
+ * for slides designed around one, else free stock photos (Pexels, then
+ * Unsplash, then Pixabay) for the slide's search words — no photo used twice.
  */
-export async function fillDesignPhotos(db: any, design: PostDesign, productId: string | null): Promise<PostDesign> {
+export async function fillDesignPhotos(db: any, design: PostDesign, productId: string | null, userId: string | null = null): Promise<PostDesign> {
+  let aiLeft = aiImagesConfigured() ? AUTO_AI_PER_DESIGN : 0
   let productPhotos: DesignImage[] = []
   if (productId) {
     const { data } = await db.from('product_images').select('url, is_primary, sort_order').eq('product_id', productId)
@@ -56,6 +62,15 @@ export async function fillDesignPhotos(db: any, design: PostDesign, productId: s
     const images: DesignImage[] = []
     if (want && slide.imageKind === 'product_photo' && productPhotos.length) {
       images.push(productPhotos[productIdx++ % productPhotos.length])
+    }
+    if (want && images.length < want && slide.imageKind === 'ai_image' && slide.aiPrompt && aiLeft > 0) {
+      aiLeft--
+      try {
+        const { url } = await generateAiImage(db, slide.aiPrompt, userId, 'post-design-auto')
+        images.push({ url, thumb: url, source: 'ai', credit: null })
+      } catch (e) {
+        console.warn('[post-design] AI photo skipped:', e instanceof Error ? e.message : e)
+      }
     }
     const query = slide.photoSearch.trim()
     if (images.length < want && query) {

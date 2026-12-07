@@ -9,7 +9,8 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-import { usePostDesign, useRenderPostDesign, useSavePostDesign, type ContentSuggestion } from '@/hooks/useContentSuggestions'
+import { useAiImageUsage, useGenerateAiImage, usePostDesign, useRenderPostDesign, useSavePostDesign, type ContentSuggestion } from '@/hooks/useContentSuggestions'
+import { Scene3DPicker } from '@/components/marketing/scene-3d-picker'
 import { getContentMediaUrl, useContentMedia, useProductImagesSearch } from '@/hooks/useContentMedia'
 import { useSearchStockMedia } from '@/hooks/useStockMedia'
 import { BRAND_PALETTE, LAYOUT_PATTERNS, LAYOUT_PATTERN_KEYS, type BrandColor, type LayoutPattern, type TextRole } from '@/lib/marketing/canva-prompt'
@@ -118,10 +119,11 @@ function SlideView({ design, index, width }: { design: PostDesign; index: number
 
 // ── Photo picker ──────────────────────────────────────────────────
 
-function PhotoPicker({ open, onOpenChange, initialQuery, productName, onPick }: {
+function PhotoPicker({ open, onOpenChange, initialQuery, initialAiPrompt, productName, onPick }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   initialQuery: string
+  initialAiPrompt: string
   productName: string | null
   onPick: (img: DesignImage) => void
 }) {
@@ -130,12 +132,18 @@ function PhotoPicker({ open, onOpenChange, initialQuery, productName, onPick }: 
   const stock = useSearchStockMedia()
   const products = useProductImagesSearch(productQ)
   const { data: library = [] } = useContentMedia()
+  const [aiPrompt, setAiPrompt] = useState(initialAiPrompt)
+  const [aiResults, setAiResults] = useState<string[]>([])
+  const aiUsage = useAiImageUsage(open)
+  const makeAi = useGenerateAiImage()
+  const aiLeft = aiUsage.data ? Math.max(0, aiUsage.data.cap - aiUsage.data.used) : null
   const libraryImages = library.filter((m) => m.media_type === 'image' && !/^design-/.test(m.original_filename)).slice(0, 60)
 
   useEffect(() => {
     if (!open) return
     setQ(initialQuery)
     setProductQ(productName ?? '')
+    setAiPrompt(initialAiPrompt)
     if (initialQuery.trim()) stock.mutate({ q: initialQuery.trim(), kind: 'image' })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
@@ -146,14 +154,16 @@ function PhotoPicker({ open, onOpenChange, initialQuery, productName, onPick }: 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="sm:max-w-4xl max-h-[94vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Pick a photo</DialogTitle>
-          <DialogDescription>Free stock photos (Pexels, Unsplash, Pixabay), SYD product photos, or your media library.</DialogDescription>
+          <DialogDescription>Free stock photos, your own AI photos and 3D scenes, SYD product photos, or your media library.</DialogDescription>
         </DialogHeader>
         <Tabs defaultValue="stock">
           <TabsList>
             <TabsTrigger value="stock">Stock photos</TabsTrigger>
+            <TabsTrigger value="ai">AI photo</TabsTrigger>
+            <TabsTrigger value="3d">3D scene</TabsTrigger>
             <TabsTrigger value="product">Product photos</TabsTrigger>
             <TabsTrigger value="library">Library</TabsTrigger>
           </TabsList>
@@ -173,6 +183,33 @@ function PhotoPicker({ open, onOpenChange, initialQuery, productName, onPick }: 
               ))}
               {stock.data && !stock.data.length && <p className="col-span-full text-xs text-slate-500">No photos found — try other words.</p>}
             </div>
+          </TabsContent>
+          <TabsContent value="ai" className="space-y-2">
+            {aiUsage.data && !aiUsage.data.configured ? (
+              <p className="text-xs text-amber-700">AI photos need a Cloudflare Workers AI token on the server (CLOUDFLARE_AI_TOKEN).</p>
+            ) : (
+              <>
+                <Textarea value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} rows={3} className="text-sm"
+                  placeholder="What the photo shows, e.g. a modest concrete house in rural Bukidnon with a new red G.I. roof, morning light" />
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Button variant="outline" className="gap-1" disabled={makeAi.isPending || !aiPrompt.trim() || aiLeft === 0}
+                    onClick={() => makeAi.mutate(aiPrompt, { onSuccess: (r) => setAiResults((list) => [r.url, ...list]), onError: (e) => toast.error(e.message) })}>
+                    {makeAi.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />} {makeAi.isPending ? 'Making…' : 'Make AI photo'}
+                  </Button>
+                  {aiLeft != null && <span className="text-[11px] text-slate-500">{aiLeft} of {aiUsage.data?.cap} free AI photos left today (resets 8 AM PH)</span>}
+                </div>
+                <p className="text-[11px] text-slate-500">Describe the scene in plain English. Pictures never contain text — the design adds the words. Each photo is saved to your Library.</p>
+                <div className={grid}>
+                  {aiResults.map((url) => (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img key={url} src={url} alt="AI photo" className={thumb} onClick={() => pick({ url, thumb: url, source: 'ai', credit: null })} />
+                  ))}
+                </div>
+              </>
+            )}
+          </TabsContent>
+          <TabsContent value="3d">
+            <Scene3DPicker onPick={pick} />
           </TabsContent>
           <TabsContent value="product" className="space-y-2">
             <Input value={productQ} onChange={(e) => setProductQ(e.target.value)} placeholder="Search products by name" />
@@ -465,11 +502,12 @@ export function DesignStudioDialog({ suggestion, open, onOpenChange }: {
             open={!!picker}
             onOpenChange={(o) => !o && setPicker(null)}
             initialQuery={slide.photoSearch}
+            initialAiPrompt={slide.aiPrompt || slide.photoSearch}
             productName={suggestion.source_product?.name ?? null}
             onPick={(img) => updateSlide((s) => {
               const images = [...s.images]
               images[Math.min(picker.slot, images.length)] = img
-              return { ...s, images, imageKind: s.imageKind === 'none' ? (img.source === 'product' ? 'product_photo' : 'stock_photo') : s.imageKind }
+              return { ...s, images, imageKind: s.imageKind === 'none' ? (img.source === 'product' ? 'product_photo' : img.source === 'ai' ? 'ai_image' : 'stock_photo') : s.imageKind }
             })}
           />
         )}

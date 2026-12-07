@@ -7,7 +7,7 @@ import { createClient } from '@/lib/supabase/server'
 
 export interface AiUsageEntry {
   feature: string
-  provider: 'gemini' | 'google-tts'
+  provider: 'gemini' | 'google-tts' | 'cloudflare-ai'
   model: string
   status: 'ok' | 'rate_limited' | 'unavailable' | 'error'
   http_status?: number | null
