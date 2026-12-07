@@ -10,7 +10,8 @@ import { join } from 'node:path'
 
 export type CreativeTemplate = 'new-arrival' | 'promo' | 'spotlight'
 
-export const CREATIVE_SIZE = { width: 1080, height: 1080 }
+// 4:5 portrait — the tallest feed image Facebook and Instagram both show uncropped.
+export const CREATIVE_SIZE = { width: 1080, height: 1350 }
 
 export interface CreativeData {
   photoUrl: string | null

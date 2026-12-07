@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Megaphone, Sparkles, Search, ExternalLink, Check, X, Trash2, Image as ImageIcon, Wand2, Lightbulb, Copy, Film, Clapperboard } from 'lucide-react'
+import { Megaphone, Sparkles, Search, ExternalLink, Check, X, Trash2, Image as ImageIcon, Wand2, Lightbulb, Copy, Film, Clapperboard, Palette } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -38,6 +38,7 @@ import {
   useSynthesizeVoice,
   useReviewContentSuggestion,
   useDeleteContentSuggestion,
+  useDesignSlides,
   type ContentSuggestion,
   type SuggestionStatus,
   type SuggestionPlatform,
@@ -51,6 +52,7 @@ import { AnimatedReelDialog } from '@/components/marketing/animated-reel-dialog'
 import { PostPlanner } from '@/components/marketing/post-planner'
 import { CreativeStyleBadge } from '@/components/marketing/creative-style-badge'
 import { CanvaPromptPanel } from '@/components/marketing/canva-prompt-panel'
+import { DesignStudioDialog } from '@/components/marketing/design-studio-dialog'
 import { CalendarReminders } from '@/components/marketing/calendar-reminders'
 import { VoiceSelect } from '@/components/marketing/voice-select'
 import { defaultVoiceFor } from '@/lib/marketing/voices'
@@ -311,6 +313,10 @@ function SuggestionCard({ suggestion }: { suggestion: ContentSuggestion }) {
   const creativePrompt = suggestion.creative_prompt ?? suggestion.source_idea?.creative_prompt
   const [showReelBuilder, setShowReelBuilder] = useState(false)
   const [showAnimatedReel, setShowAnimatedReel] = useState(false)
+  const [showDesigner, setShowDesigner] = useState(false)
+  const { data: designSlides = [] } = useDesignSlides(!isReel ? suggestion.creative_slide_ids : null)
+  // The carousel slides, when the current creative is one of the designer's renders.
+  const slideStrip = designSlides.length > 1 && designSlides[0].id === suggestion.creative_media_id ? designSlides : []
 
   function handleSaveCaption() {
     updateCaption.mutate(
@@ -389,7 +395,20 @@ function SuggestionCard({ suggestion }: { suggestion: ContentSuggestion }) {
                 />
               </div>
             )}
-            {creativeUrl && (
+            {slideStrip.map((m, i) => (
+              <div key={m.id} className="w-16 h-20 rounded-md overflow-hidden bg-slate-100 flex-shrink-0 ring-2 ring-blue-400">
+                <MediaLightbox
+                  url={getContentMediaUrl(m.storage_key)}
+                  mediaType="image"
+                  label={m.original_filename}
+                  trigger={
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={getContentMediaUrl(m.storage_key)} alt={`Slide ${i + 1}`} className="w-full h-full object-cover" />
+                  }
+                />
+              </div>
+            ))}
+            {creativeUrl && !slideStrip.length && (
               <div className="w-20 h-20 rounded-md overflow-hidden bg-slate-100 flex-shrink-0 ring-2 ring-blue-400">
                 <MediaLightbox
                   url={creativeUrl}
@@ -481,6 +500,17 @@ function SuggestionCard({ suggestion }: { suggestion: ContentSuggestion }) {
         </div>
 
         <PostingDetails suggestion={suggestion} />
+
+        {!isReel && (
+          <div className="flex items-center gap-2 flex-wrap rounded-md border border-blue-200 bg-blue-50/50 px-3 py-2">
+            <Button size="sm" className="h-8 text-xs gap-1" onClick={() => setShowDesigner(true)}>
+              <Palette className="w-3.5 h-3.5" /> {suggestion.post_design ? 'Edit design' : 'Design post'}
+            </Button>
+            <span className="text-[11px] text-slate-600">
+              Makes the {suggestion.format === 'carousel' ? 'carousel slides' : 'post image'} here (1080 × 1350, exact text, SYD brand). Prefer Canva? Use the Canva prompt below — same design.
+            </span>
+          </div>
+        )}
 
         {!isReel && (
           <CanvaPromptPanel
@@ -590,6 +620,9 @@ function SuggestionCard({ suggestion }: { suggestion: ContentSuggestion }) {
         </div>
       </CardContent>
 
+      {!isReel && showDesigner && (
+        <DesignStudioDialog suggestion={suggestion} open={showDesigner} onOpenChange={setShowDesigner} />
+      )}
       {isReel && showAnimatedReel && (
         <AnimatedReelDialog
           suggestion={suggestion}

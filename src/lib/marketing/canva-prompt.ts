@@ -10,6 +10,7 @@
 import { BUSINESS_CONTEXT, CONTENT_RULES, AUDIENCE_BRIEFS, CALL_CTA } from '@/lib/marketing/brand'
 import { CREATIVE_STYLES, type CreativeStyle } from '@/lib/marketing/creative-styles'
 import type { ContentAudience, ContentFormat } from '@/hooks/useContentIdeas'
+import { DESIGN_ICON_KEYS } from '@/lib/marketing/design-icons'
 
 export const CANVA_CANVAS = { width: 1080, height: 1350 }
 
@@ -30,7 +31,7 @@ const color = (c: BrandColor | string) => {
 
 // Text roles with their font and allowed size range (px on a 1080-wide
 // canvas). Gemini picks a size; it's clamped into the range.
-const TEXT_ROLES = {
+export const TEXT_ROLES = {
   headline: { font: 'Montserrat ExtraBold', min: 80, max: 120 },
   subheadline: { font: 'Montserrat Bold', min: 44, max: 60 },
   body: { font: 'Open Sans SemiBold', min: 32, max: 40 },
@@ -38,7 +39,7 @@ const TEXT_ROLES = {
   number: { font: 'Montserrat ExtraBold', min: 90, max: 160 },
   badge: { font: 'Montserrat ExtraBold', min: 28, max: 36 },
 } as const
-type TextRole = keyof typeof TEXT_ROLES
+export type TextRole = keyof typeof TEXT_ROLES
 
 const BRAND_KIT = [
   `- Canvas: ${CANVA_CANVAS.width} x ${CANVA_CANVAS.height} px (4:5 portrait, Instagram/Facebook feed). Keep all text and the logo inside a 64 px safe margin.`,
@@ -216,8 +217,10 @@ export interface CanvaSlide {
   image_kind: 'product_photo' | 'ai_image' | 'stock_photo' | 'none'
   image_description: string
   image_placement: string
+  /** 2-4 English words for a stock photo search (the in-app designer fills images with it). */
+  photo_search?: string
   texts: CanvaTextElement[]
-  icons: { icon: string; color: BrandColor; size_px: number; placement: string }[]
+  icons: { icon: string; key?: string; color: BrandColor; size_px: number; placement: string }[]
   accents: string
 }
 
@@ -247,6 +250,7 @@ export const CANVA_SPEC_SCHEMA = {
           image_kind: { type: 'STRING', enum: ['product_photo', 'ai_image', 'stock_photo', 'none'], description: 'product_photo = SYD\'s real photo of the featured product; ai_image = generate with Canva AI; stock_photo = search Canva photos.' },
           image_description: { type: 'STRING', description: 'For ai_image: a full image-generation prompt (subject, setting in rural Bukidnon/Philippines, camera angle, lighting, realistic photo style, "no text"). For stock_photo: Canva search words. For product_photo: how to crop/cut out and show it. Empty for none.' },
           image_placement: { type: 'STRING', description: 'Where the image sits and how big: e.g. "right half, x 540-1080, y 200-1200, background removed, slight drop shadow". Empty for none.' },
+          photo_search: { type: 'STRING', description: '2-4 plain English words to find a matching real photo on Pexels/Unsplash (e.g. "cement bags warehouse", "house roof construction"), even for product_photo or ai_image slides. Empty for none.' },
           texts: {
             type: 'ARRAY',
             description: 'Every text element on the slide, top to bottom. Headline max 7 words. Under 25 words per slide in total (the CTA strip is added automatically — do not include it).',
@@ -254,7 +258,7 @@ export const CANVA_SPEC_SCHEMA = {
               type: 'OBJECT',
               properties: {
                 role: { type: 'STRING', enum: TEXT_ROLE_ENUM },
-                text: { type: 'STRING', description: 'The exact words, taglish allowed. No prices, phone numbers or addresses.' },
+                text: { type: 'STRING', description: 'The exact words, taglish allowed. No prices, phone numbers or addresses. In a headline, wrap the 1-2 key words in *asterisks* to make them pop (e.g. "Bakit *nagbibitak* ang pader?").' },
                 size_px: { type: 'INTEGER', description: 'Font size in px: headline 80-120, subheadline 44-60, body 32-40, label 26-34, number 90-160, badge 28-36.' },
                 color: { type: 'STRING', enum: COLOR_ENUM },
                 highlight: { type: 'STRING', enum: [...COLOR_ENUM, 'none'], description: 'Highlight box/marker behind the text, or none.' },
@@ -272,18 +276,19 @@ export const CANVA_SPEC_SCHEMA = {
               type: 'OBJECT',
               properties: {
                 icon: { type: 'STRING' },
+                key: { type: 'STRING', enum: DESIGN_ICON_KEYS, description: 'The closest icon from this set (used by the in-app designer).' },
                 color: { type: 'STRING', enum: COLOR_ENUM },
                 size_px: { type: 'INTEGER' },
                 placement: { type: 'STRING' },
               },
-              required: ['icon', 'color', 'size_px', 'placement'],
-              propertyOrdering: ['icon', 'color', 'size_px', 'placement'],
+              required: ['icon', 'key', 'color', 'size_px', 'placement'],
+              propertyOrdering: ['icon', 'key', 'color', 'size_px', 'placement'],
             },
           },
           accents: { type: 'STRING', description: 'Shapes and details: dividers, corner hazard stripes, rounded panels, number circles, arrows, swipe hint ("Swipe →") on carousel slides except the last. Empty if none.' },
         },
-        required: ['purpose', 'background', 'background_color', 'image_kind', 'image_description', 'image_placement', 'texts', 'icons', 'accents'],
-        propertyOrdering: ['purpose', 'background', 'background_color', 'image_kind', 'image_description', 'image_placement', 'texts', 'icons', 'accents'],
+        required: ['purpose', 'background', 'background_color', 'image_kind', 'image_description', 'image_placement', 'photo_search', 'texts', 'icons', 'accents'],
+        propertyOrdering: ['purpose', 'background', 'background_color', 'image_kind', 'image_description', 'image_placement', 'photo_search', 'texts', 'icons', 'accents'],
       },
     },
     avoid: { type: 'ARRAY', items: { type: 'STRING' }, description: '2-4 design mistakes specific to this post to avoid.' },
@@ -352,11 +357,17 @@ export function canvaSpecPrompt(ctx: CanvaPostContext): string {
 
 const clamp = (n: number, min: number, max: number) => Math.min(Math.max(Math.round(n) || min, min), max)
 
+/** Words marked *like this* (key words the designer makes pop). */
+export const keyWordsOf = (text: string) => [...text.matchAll(/\*([^*]+)\*/g)].map((m) => m[1].trim()).filter(Boolean)
+export const stripKeyMarks = (text: string) => text.replace(/\*([^*]+)\*/g, '$1').replace(/\*/g, '')
+
 function textLine(t: CanvaTextElement, i: number): string {
   const role = TEXT_ROLES[t.role] ?? TEXT_ROLES.body
   const size = clamp(t.size_px, role.min, role.max)
   const highlight = t.highlight && t.highlight !== 'none' ? `, on a ${color(t.highlight)} highlight box` : ''
-  return `  ${i + 1}. ${t.role.toUpperCase()}: "${t.text.trim()}" — ${role.font}, ${size} px, ${color(t.color)}${highlight}; ${t.placement}; max ${clamp(t.max_lines, 1, 4)} line${t.max_lines === 1 ? '' : 's'}.`
+  const keys = keyWordsOf(t.text)
+  const pop = keys.length ? `; make ${keys.map((k) => `"${k}"`).join(' and ')} ${color(t.color === 'yellow' ? 'white' : 'yellow')}` : ''
+  return `  ${i + 1}. ${t.role.toUpperCase()}: "${stripKeyMarks(t.text).trim()}" — ${role.font}, ${size} px, ${color(t.color)}${highlight}${pop}; ${t.placement}; max ${clamp(t.max_lines, 1, 4)} line${t.max_lines === 1 ? '' : 's'}.`
 }
 
 const IMAGE_KIND_LABEL: Record<CanvaSlide['image_kind'], string> = {

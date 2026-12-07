@@ -7,6 +7,7 @@ import type { ReelTimeline } from '@/lib/marketing/reel-timeline'
 import type { CreativeStyle } from '@/lib/marketing/creative-styles'
 import type { Storyboard } from '@/lib/marketing/reel-styles'
 import type { TtsUsage } from '@/lib/marketing/tts-quota'
+import type { PostDesign } from '@/lib/marketing/post-design'
 
 // One caption chunk of the synthesized narration and when it starts
 // (seconds into the audio), from Google TTS SSML mark timepoints.
@@ -36,6 +37,10 @@ export interface ContentSuggestion {
   caption_script?: string | null
   /** Canva prompt for a post made without an idea (else it's on the idea). */
   creative_prompt: string | null
+  /** In-app design of an image/carousel post (designer dialog; migration 00121). */
+  post_design?: PostDesign | null
+  /** Rendered design slides in order (creative_media_id is the first). */
+  creative_slide_ids?: string[] | null
   voice_media_id: string | null
   format: ContentFormat | null
   audience: ContentAudience | null
@@ -333,5 +338,84 @@ export function useTestVoice() {
       return URL.createObjectURL(await res.blob())
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ['voice-usage'] }),
+  })
+}
+
+// ── In-app post designer ────────────────────────────────────────
+
+/** Opens (or redesigns) the post's in-app design: { design, redesigned }. */
+export function usePostDesign() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { suggestion_id: string; redesign?: boolean; pattern?: string }) => {
+      const res = await fetch('/api/content/post-design', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to design the post')
+      return data as { design: PostDesign; redesigned: boolean }
+    },
+    onSuccess: (r) => {
+      // A redesign also rewrote the Canva prompt.
+      if (r.redesigned) {
+        qc.invalidateQueries({ queryKey: keys.all })
+        qc.invalidateQueries({ queryKey: ['content_ideas'] })
+      }
+    },
+  })
+}
+
+export interface DesignMedia { id: string; media_type: string; storage_key: string; original_filename: string }
+
+/** Renders the design's slides and attaches them to the post. */
+export function useRenderPostDesign() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { suggestion_id: string; design: PostDesign }) => {
+      const res = await fetch('/api/content/render-design', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to make the images')
+      return data.media as DesignMedia[]
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.all })
+      qc.invalidateQueries({ queryKey: ['content_media'] })
+    },
+  })
+}
+
+/** Saves the design without rendering (so edits survive closing the designer). */
+export function useSavePostDesign() {
+  return useMutation({
+    mutationFn: async ({ id, design }: { id: string; design: PostDesign }) => {
+      const supabase = getClient()
+      const { error } = await (supabase as any).from('content_suggestions').update({ post_design: design }).eq('id', id)
+      if (error) throw new Error(error.message)
+    },
+  })
+}
+
+/** The rendered slides of a post, in order. */
+export function useDesignSlides(ids: string[] | null | undefined) {
+  return useQuery({
+    queryKey: ['content_media', 'slides', ...(ids ?? [])],
+    queryFn: async () => {
+      const supabase = getClient()
+      const { data, error } = await (supabase as any)
+        .from('content_media')
+        .select('id, media_type, storage_key, original_filename')
+        .in('id', ids!)
+      if (error) throw new Error(error.message)
+      const byId = new Map(((data ?? []) as DesignMedia[]).map((m) => [m.id, m]))
+      return ids!.map((id) => byId.get(id)).filter(Boolean) as DesignMedia[]
+    },
+    enabled: !!ids?.length,
+    staleTime: 60_000,
   })
 }
