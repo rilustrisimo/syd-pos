@@ -1,5 +1,6 @@
 'use client'
 
+import { LeadPanel } from '@/components/leads/lead-panel'
 import { useState, use } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -594,9 +595,9 @@ export default function OnlineOrderDetailPage({ params }: { params: Promise<{ id
           <Phone className="w-4 h-4 flex-shrink-0 mt-0.5" />
           <div>
             <p>
-              <span className="font-semibold">Lead from the shop&apos;s welcome form.</span>{' '}
-              They left their contact details but haven&apos;t submitted a list yet. Give them a call:{' '}
-              <a href={`tel:${order.customer_phone}`} className="font-semibold underline">{order.customer_phone}</a>
+              <span className="font-semibold">Lead — no list yet.</span>{' '}
+              {order.source === 'call' ? 'They called the store.' : order.source === 'sms' ? 'They texted the store.' : !order.source || order.source === 'website' ? 'They left their contact details on the shop.' : 'Added by staff.'}{' '}
+              Follow up below: call, text from the store phone, or make them a quote.
             </p>
             <p className="text-xs text-sky-600 mt-1">
               If they submit a list from the shop, it fills in this same order. You can also add items here and move it to Pending or Confirmed after the call.
@@ -625,6 +626,8 @@ export default function OnlineOrderDetailPage({ params }: { params: Promise<{ id
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left col */}
         <div className="lg:col-span-2 space-y-4">
+
+          {!order.deleted_at && <LeadPanel order={order} />}
 
           {/* Customer info */}
           <Card>

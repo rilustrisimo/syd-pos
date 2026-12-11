@@ -13,6 +13,9 @@ export interface Customer {
   is_active: boolean
   created_at: string
   updated_at: string
+  /** Texting (migration 00122): agreed to texts / replied STOP. */
+  sms_consent_at?: string | null
+  sms_opt_out?: boolean
 }
 
 export interface CustomerInput {
@@ -25,6 +28,9 @@ export interface CustomerInput {
   payment_terms?: number | null
   is_active?: boolean
   is_internal?: boolean
+  sms_consent_at?: string | null
+  sms_opt_out?: boolean
+  sms_opt_out_at?: string | null
 }
 
 export interface CustomerFilters {

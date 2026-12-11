@@ -1,6 +1,7 @@
 'use client'
 
 import { forwardRef } from 'react'
+import { PrintQr, RECEIPT_QR_URL } from '@/components/print/reorder-qr'
 
 interface PackingItem {
   code: string
@@ -189,6 +190,8 @@ export const PackingSlipTemplate = forwardRef<HTMLDivElement, PackingSlipTemplat
         <div className="mt-4 text-center text-xs text-gray-500">
           <p>Please verify all items before signing. Report any discrepancies immediately.</p>
           <p className="mt-1">{data.branch.name} | {data.branch.phone}</p>
+          <PrintQr url={RECEIPT_QR_URL()} title={`Kulang pa? I-text ang listahan${data.branch.phone ? ` sa ${data.branch.phone}` : ''}`}
+            caption="O i-scan ito: kunan ng litrato ang listahan mo at ipe-presyo namin." size="18mm" />
         </div>
       </div>
     )

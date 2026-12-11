@@ -26,6 +26,8 @@ const TITLES: Record<string, string> = {
   '/marketing/ideas': 'Content Ideas',
   '/marketing/library': 'Content Library',
   '/marketing/insights': 'Marketing Insights',
+  '/marketing/print-kit': 'Print kit',
+  '/marketing/texts': 'Text customers',
   '/insights': 'Business Insights',
   '/reports': 'Reports',
   '/reports/sales': 'Sales Report',

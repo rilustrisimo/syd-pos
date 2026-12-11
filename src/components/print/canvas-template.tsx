@@ -2,6 +2,7 @@
 
 import { forwardRef } from 'react'
 import { useStoreContactInfo } from '@/hooks/useShopSettings'
+import { PrintQr, RECEIPT_QR_URL } from '@/components/print/reorder-qr'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -18,6 +19,8 @@ export interface CanvasLineItem {
 
 export interface CanvasTemplateData {
   canvas_number: string
+  /** The quote's link on the shop (migration 00123), when one was made: its QR lets the customer order it. */
+  share_url?: string | null
   date: string
   prepared_by: string
   branch: {
@@ -390,6 +393,13 @@ export const CanvasTemplate = forwardRef<HTMLDivElement, CanvasTemplateProps>(
             <div style={{ fontSize: '9px', color: GRAY400 }}>
               For inquiries, contact us at {data.branch.phone}
             </div>
+          )}
+          {data.share_url ? (
+            <PrintQr url={data.share_url} title="I-scan para i-order ang quote na ito"
+              caption="Bubukas ang quote sa phone mo — pindutin ang “I-order ito”, o tumawag/text sa amin." />
+          ) : (
+            <PrintQr url={RECEIPT_QR_URL()} title="May iba pang listahan? I-scan o i-text sa amin"
+              caption="Kunan ng litrato ang listahan mo at ipe-presyo namin." />
           )}
           <div style={{ fontSize: '8px', color: '#d1d5db', marginTop: '3px' }}>
             This is a computer-generated price quotation. {data.canvas_number}

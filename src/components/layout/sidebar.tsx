@@ -43,6 +43,8 @@ import {
   Images,
   Lightbulb,
   LineChart,
+  QrCode,
+  MessageSquareText,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -91,6 +93,8 @@ const navigation = [
       { name: 'Feed', href: '/marketing', icon: Megaphone },
       { name: 'Library', href: '/marketing/library', icon: Images },
       { name: 'Insights', href: '/marketing/insights', icon: LineChart },
+      { name: 'Text customers', href: '/marketing/texts', icon: MessageSquareText },
+      { name: 'Print kit', href: '/marketing/print-kit', icon: QrCode },
     ],
   },
   { name: 'Purchases', href: '/purchases', icon: ClipboardList },

@@ -2,6 +2,7 @@
 
 import { forwardRef } from 'react'
 import { useStoreContactInfo } from '@/hooks/useShopSettings'
+import { PrintQr, RECEIPT_QR_URL } from '@/components/print/reorder-qr'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -436,6 +437,10 @@ export const A4ReceiptTemplate = forwardRef<HTMLDivElement, A4ReceiptTemplatePro
           <div style={{ fontSize: '8.5px', color: '#9ca3af' }}>
             For inquiries, contact us at {storePhone}
           </div>
+          {!isReturn && (
+            <PrintQr url={RECEIPT_QR_URL()} title={`Next order? I-text ang listahan sa ${storePhone}`}
+              caption="O i-scan ito: kunan ng litrato ang listahan mo at ipe-presyo namin. May delivery." />
+          )}
           <div style={{ fontSize: '8px', color: '#d1d5db', marginTop: '3px' }}>
             This is a computer-generated document. No signature required unless for delivery. Items sold are non-refundable unless defective.
           </div>

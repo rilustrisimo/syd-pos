@@ -61,6 +61,14 @@ export interface OnlineOrder {
   lead_captured_at?: string | null
   /** Set when that lead submitted their list (status went lead → pending). */
   lead_converted_at?: string | null
+  /** Where the lead/order came from, and follow-up (migration 00122). */
+  source?: 'website' | 'call' | 'sms' | 'messenger' | 'walk_in' | 'fb_group' | 'referral' | 'qr' | 'quote_link' | null
+  source_detail?: string | null
+  utm_source?: string | null
+  utm_campaign?: string | null
+  utm_content?: string | null
+  next_follow_up_at?: string | null
+  lead_notes?: string | null
   lines?: OnlineOrderLine[]
   /** List view only: ids of special-request lines (empty when none). */
   special_lines?: { id: string }[]
@@ -144,6 +152,8 @@ export interface OpenLeadSummary {
   id: string
   customer_name: string
   customer_phone: string
+  source?: string | null
+  next_follow_up_at?: string | null
 }
 
 // Leads from the shop's welcome form (status 'lead') still waiting for
@@ -159,7 +169,7 @@ export function useOpenLeads() {
       const supabase = getClient()
       const { data, error } = await supabase
         .from('online_orders')
-        .select('id, customer_name, customer_phone')
+        .select('id, customer_name, customer_phone, source, next_follow_up_at')
         .eq('status', 'lead')
         .is('deleted_at', null)
         .order('created_at', { ascending: false })

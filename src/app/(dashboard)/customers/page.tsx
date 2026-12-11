@@ -88,6 +88,8 @@ interface CustomerFormData {
   customer_type: 'cash' | 'credit' | 'wholesale' | 'retail' | 'government'
   credit_limit: string
   payment_terms: string
+  /** "OK to text": agreed to receive texts (updates, promos). */
+  text_ok: boolean
 }
 
 const initialFormData: CustomerFormData = {
@@ -98,6 +100,7 @@ const initialFormData: CustomerFormData = {
   customer_type: 'cash',
   credit_limit: '0',
   payment_terms: '',
+  text_ok: false,
 }
 
 const customerTypeLabels: Record<string, string> = {
@@ -165,6 +168,7 @@ export default function CustomersPage() {
       customer_type: customer.customer_type,
       credit_limit: customer.credit_limit.toString(),
       payment_terms: customer.payment_terms?.toString() || '',
+      text_ok: !!customer.sms_consent_at && !customer.sms_opt_out,
     })
     setIsDialogOpen(true)
   }
@@ -197,6 +201,12 @@ export default function CustomersPage() {
         customer_type: formData.customer_type,
         credit_limit: parseFloat(formData.credit_limit) || 0,
         payment_terms: formData.payment_terms ? parseInt(formData.payment_terms) : null,
+        // Texting consent: ticked → record when they agreed; unticked after agreeing → they said no.
+        ...(formData.text_ok
+          ? { sms_consent_at: editingCustomer?.sms_consent_at ?? new Date().toISOString(), sms_opt_out: false }
+          : editingCustomer?.sms_consent_at && !editingCustomer.sms_opt_out
+            ? { sms_consent_at: null, sms_opt_out: true, sms_opt_out_at: new Date().toISOString() }
+            : {}),
       }
 
       if (editingCustomer) {
@@ -524,6 +534,12 @@ export default function CustomersPage() {
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     placeholder="+63 XXX XXX XXXX"
                   />
+                  <label className="flex items-center gap-2 text-xs text-slate-600">
+                    <input type="checkbox" className="accent-blue-600" checked={formData.text_ok}
+                      onChange={(e) => setFormData({ ...formData, text_ok: e.target.checked })} />
+                    OK to text (updates, new stock, promos)
+                    {editingCustomer?.sms_opt_out && <span className="text-red-600">· said STOP</span>}
+                  </label>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="email">Email</Label>

@@ -23,6 +23,8 @@ export function PendingOrdersBanner() {
   // comes back for it.
   const signature = [...pendingOrders, ...openLeads].map((o) => o.id).sort().join(',')
   const isDismissed = dismissedSignature === signature
+  const endOfToday = new Date(); endOfToday.setHours(23, 59, 59, 999)
+  const dueToday = openLeads.filter((l) => l.next_follow_up_at && new Date(l.next_follow_up_at) <= endOfToday).length
   const total = pendingOrders.length + openLeads.length
   if (total === 0 || isDismissed) return null
 
@@ -31,6 +33,7 @@ export function PendingOrdersBanner() {
   const summary = [
     pendingOrders.length > 0 && `${pendingOrders.length} pending order${pendingOrders.length > 1 ? 's' : ''} awaiting confirmation`,
     openLeads.length > 0 && `${openLeads.length} lead${openLeads.length > 1 ? 's' : ''} to call`,
+    dueToday > 0 && `${dueToday} follow-up${dueToday > 1 ? 's' : ''} due today`,
   ].filter(Boolean).join(' · ')
   const viewUrl = single ? `/orders/online/${single.id}` : singleLead ? `/orders/online/${singleLead.id}` : '/orders/online'
 

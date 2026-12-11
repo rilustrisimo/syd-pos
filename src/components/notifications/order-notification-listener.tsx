@@ -84,12 +84,19 @@ export function OrderNotificationListener() {
 
   // The shop's welcome form: a visitor left their name and number before
   // adding anything (status 'lead', no lines yet).
-  function notifyNewLead(order: { id: string; customer_name: string; customer_phone: string }) {
+  // Calls and texts from the store phone (migration 00122) arrive the same way.
+  // Leads staff typed in themselves (walk-in, FB group, Messenger) don't chime.
+  function notifyNewLead(order: { id: string; customer_name: string; customer_phone: string; source?: string | null }) {
+    if (order.source && !['website', 'call', 'sms', 'qr', 'quote_link'].includes(order.source)) return
     playBell()
+    const how = order.source === 'call' ? 'called the store'
+      : order.source === 'sms' ? 'texted the store'
+      : order.source === 'qr' ? 'scanned a QR code and left their number'
+      : 'left their number on the shop, no list yet'
     toast.info(
       `New Lead — ${order.customer_name}`,
       {
-        description: `${order.customer_phone} · left their number on the shop, no list yet`,
+        description: `${order.customer_phone} · ${how}`,
         duration: 0,
         action: {
           label: 'View',

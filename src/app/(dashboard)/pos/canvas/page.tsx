@@ -16,6 +16,7 @@ import { getStandardDiscountForMarkup } from '@/lib/supabase/queries/discount-ru
 import { getTodayPH, createTimestampPH } from '@/lib/utils/datetime'
 import { printElement } from '@/lib/utils/print'
 import { CanvasTemplate } from '@/components/print/canvas-template'
+import { SendQuoteButton, shopUrl } from '@/components/leads/send-quote-button'
 import type { CanvasTemplateData } from '@/components/print/canvas-template'
 import { toast } from 'sonner'
 import {
@@ -642,6 +643,7 @@ export default function CanvasPage() {
       const branchInfo = (canvas.branch as any) || currentBranch as any || {}
       return {
         canvas_number: canvas.canvas_number,
+        share_url:     canvas.share_token ? `${shopUrl()}/q/${canvas.share_token}` : null,
         date:          canvas.canvas_date,
         prepared_by:   user?.fullName || user?.email || 'Staff',
         branch: {
@@ -1518,6 +1520,7 @@ export default function CanvasPage() {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              {viewCanvas && <SendQuoteButton canvas={viewCanvas} onShared={(token) => setViewCanvas((v: any) => (v ? { ...v, share_token: token } : v))} />}
               <Button
                 size="sm"
                 className="gap-2 bg-amber-500 hover:bg-amber-600 text-white"

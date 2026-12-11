@@ -2,7 +2,9 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { ShoppingBag, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { ShoppingBag, RefreshCw, Search, Trash2, UserPlus, BellRing } from 'lucide-react'
+import { NewLeadDialog } from '@/components/leads/new-lead-dialog'
+import { LEAD_SOURCE_LABELS, type LeadSource } from '@/hooks/usePhoneBridge'
 import { useOnlineOrders, useSoftDeleteOnlineOrder, type OnlineOrderStatus } from '@/hooks/useOnlineOrders'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -76,12 +78,15 @@ function formatDate(iso: string) {
 }
 
 export default function OnlineOrdersPage() {
-  const [statusFilter, setStatusFilter] = useState<OnlineOrderStatus | 'all'>('all')
+  const [statusFilter, setStatusFilter] = useState<OnlineOrderStatus | 'all' | 'follow_up'>('all')
+  const [showNewLead, setShowNewLead] = useState(false)
   const [search, setSearch] = useState('')
 
   const { data: orders = [], isLoading, refetch, isRefetching } = useOnlineOrders(
-    statusFilter !== 'all' ? statusFilter : undefined
+    statusFilter === 'all' ? undefined : statusFilter === 'follow_up' ? 'lead' : statusFilter
   )
+  const endOfToday = new Date(); endOfToday.setHours(23, 59, 59, 999)
+  const isDue = (o: { status: string; next_follow_up_at?: string | null }) => o.status === 'lead' && !!o.next_follow_up_at && new Date(o.next_follow_up_at) <= endOfToday
   const softDelete = useSoftDeleteOnlineOrder()
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
@@ -94,7 +99,7 @@ export default function OnlineOrdersPage() {
     })
   }
 
-  const filtered = orders.filter(o =>
+  const filtered = orders.filter(o => statusFilter !== 'follow_up' || isDue(o)).filter(o =>
     !search ||
     o.order_number.toLowerCase().includes(search.toLowerCase()) ||
     o.customer_name.toLowerCase().includes(search.toLowerCase()) ||
@@ -114,8 +119,12 @@ export default function OnlineOrdersPage() {
               <Badge className="bg-red-500 text-white ml-1">{pendingCount} new</Badge>
             )}
           </h1>
-          <p className="text-sm text-slate-500 mt-0.5">Orders placed from the online shop</p>
+          <p className="text-sm text-slate-500 mt-0.5">Orders and leads from the shop, the store phone, walk-ins and Facebook</p>
         </div>
+        <div className="flex items-center gap-2">
+        <Button size="sm" onClick={() => setShowNewLead(true)}>
+          <UserPlus className="w-4 h-4 mr-1" /> New lead
+        </Button>
         <Button
           variant="outline"
           size="sm"
@@ -125,7 +134,9 @@ export default function OnlineOrdersPage() {
           <RefreshCw className={`w-4 h-4 mr-1 ${isRefetching ? 'animate-spin' : ''}`} />
           Refresh
         </Button>
+        </div>
       </div>
+      <NewLeadDialog open={showNewLead} onOpenChange={setShowNewLead} />
 
       <Card>
         <CardHeader className="pb-3">
@@ -145,6 +156,7 @@ export default function OnlineOrdersPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Statuses</SelectItem>
+                <SelectItem value="follow_up">Leads to follow up today</SelectItem>
                 {(Object.keys(STATUS_LABELS) as OnlineOrderStatus[]).map(s => (
                   <SelectItem key={s} value={s}>{STATUS_LABELS[s]}</SelectItem>
                 ))}
@@ -199,12 +211,18 @@ export default function OnlineOrdersPage() {
                       <div>
                         <p className="font-medium text-sm">{order.customer_name}</p>
                         <p className="text-xs text-slate-400">{order.customer_phone}</p>
+                        {order.source && order.source !== 'website' && (
+                          <span className="text-[10px] text-slate-500">via {LEAD_SOURCE_LABELS[order.source as LeadSource] ?? order.source}</span>
+                        )}
+                        {isDue(order) && (
+                          <span className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-amber-100 text-amber-800 px-1.5 text-[10px] font-semibold"><BellRing className="w-2.5 h-2.5" /> follow up</span>
+                        )}
                       </div>
                     </TableCell>
                     {order.status === 'lead' ? (
                       // Nothing chosen yet: the lead only left a name and number.
                       <TableCell colSpan={2} className="text-xs text-slate-400 italic">
-                        No list yet — call to follow up
+                        {order.lead_notes ? <span className="not-italic text-slate-600 line-clamp-2">{order.lead_notes}</span> : 'No list yet — call to follow up'}
                       </TableCell>
                     ) : (
                     <>

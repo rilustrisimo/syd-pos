@@ -36,6 +36,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
 import { User, Building, Bell, Lock, Loader2, Percent, Plus, Trash2, Pencil, Check, X, Phone, QrCode, Landmark, EyeOff } from 'lucide-react'
 import { toast } from 'sonner'
+import { StorePhoneCard } from '@/components/leads/store-phone-card'
 import { useDiscountRules, useCreateDiscountRule, useUpdateDiscountRule, useDeleteDiscountRule } from '@/hooks/useDiscountRules'
 import type { DiscountRule } from '@/lib/supabase/queries/discount-rules'
 import { useStoreContactInfo, useUpdateStoreContactInfo, useHidePrices, useUpdateHidePrices } from '@/hooks/useShopSettings'
@@ -877,6 +878,9 @@ export default function SettingsPage() {
 
       {/* Store Contact & Address — full width */}
       <StoreContactCard />
+
+      {/* Store phone (MacroDroid): calls/texts → leads, texts from the store number */}
+      <StorePhoneCard />
 
       {/* Request a Quote Mode — full width */}
       <RequestQuoteModeCard />
