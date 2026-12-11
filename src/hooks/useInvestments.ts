@@ -14,9 +14,12 @@ import {
   getPOInvestmentShares,
   tagInvestment,
   untagInvestment,
+  getInvestmentTerms,
+  changeInvestmentTerms,
   type InvestmentInput,
   type Investment,
   type LedgerEntryType,
+  type PayoutFrom,
 } from '@/lib/supabase/queries/investments'
 
 const KEY = 'investments'
@@ -35,6 +38,10 @@ export function useInvestmentLedger(id: string) {
 
 export function useInvestmentShares(id: string) {
   return useQuery({ queryKey: [KEY, id, 'shares'], queryFn: () => getInvestmentShares(id), enabled: !!id })
+}
+
+export function useInvestmentTerms(id: string) {
+  return useQuery({ queryKey: [KEY, id, 'terms'], queryFn: () => getInvestmentTerms(id), enabled: !!id })
 }
 
 export function useInvestmentSales(id: string) {
@@ -79,7 +86,7 @@ export function useAddLedgerEntry() {
   const invalidate = useInvalidateAll()
   return useMutation({
     mutationFn: ({ entry, userId }: {
-      entry: { investment_id: string; entry_type: LedgerEntryType; amount: number; entry_date: string; notes?: string | null }
+      entry: { investment_id: string; entry_type: LedgerEntryType; amount: number; entry_date: string; notes?: string | null; payout_from?: PayoutFrom | null }
       userId: string
     }) => addLedgerEntry(entry, userId),
     onSuccess: invalidate,
@@ -99,6 +106,15 @@ export function useUntagInvestment() {
   const invalidate = useInvalidateAll()
   return useMutation({
     mutationFn: ({ shareId, qty }: { shareId: string; qty: number }) => untagInvestment(shareId, qty),
+    onSuccess: invalidate,
+  })
+}
+
+/** New profit % / reinvest setting from a date (past sales keep their terms). */
+export function useChangeInvestmentTerms() {
+  const invalidate = useInvalidateAll()
+  return useMutation({
+    mutationFn: changeInvestmentTerms,
     onSuccess: invalidate,
   })
 }

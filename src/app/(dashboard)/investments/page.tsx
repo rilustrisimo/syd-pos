@@ -171,7 +171,7 @@ export default function InvestmentsPage() {
           <DialogHeader>
             <DialogTitle>New Investment</DialogTitle>
             <DialogDescription>
-              The profit share and payout setting can&apos;t be changed later, because they apply to every sale of this investor&apos;s stock.
+              You can change the profit share and payout setting later (Change terms on the investment); each change applies to sales from its start date on.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2">

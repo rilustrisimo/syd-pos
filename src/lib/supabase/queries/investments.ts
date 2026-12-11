@@ -54,7 +54,33 @@ export interface LedgerEntry {
   amount: number
   entry_date: string
   notes: string | null
+  /** Payouts: taken from profit owed, or from the available amount (migration 00126; null on older rows). */
+  payout_from?: PayoutFrom | null
   created_at: string
+}
+
+export type PayoutFrom = 'owed' | 'available'
+
+/** Dated profit % / reinvest terms (migration 00126). The first row is '-infinity' = from the start. */
+export interface InvestmentTerm {
+  id: string
+  investment_id: string
+  effective_from: string
+  profit_share_pct: number
+  reinvest_profit: boolean
+  notes: string | null
+  created_at: string
+}
+
+/** True for the original terms (effective from the start). */
+export const isOriginalTerm = (t: Pick<InvestmentTerm, 'effective_from'>) => !Number.isFinite(Date.parse(t.effective_from))
+
+/** The terms in force at a moment (terms sorted oldest first). */
+export function termAt(terms: InvestmentTerm[], at: string | Date): InvestmentTerm | null {
+  const ts = typeof at === 'string' ? Date.parse(at) : at.getTime()
+  let found: InvestmentTerm | null = null
+  for (const t of terms) if (isOriginalTerm(t) || Date.parse(t.effective_from) <= ts) found = t
+  return found
 }
 
 export interface InvestmentShare {
@@ -193,9 +219,8 @@ export async function createInvestment(input: InvestmentInput, userId: string): 
 }
 
 /**
- * Profit share % and reinvest mode are fixed after creation: both are
- * applied to all past sales when figures are computed, so changing them
- * later would rewrite history.
+ * Name, contact, notes and status. The profit % and reinvest mode change
+ * only through changeInvestmentTerms (dated, so past sales keep their terms).
  */
 export async function updateInvestment(
   id: string,
@@ -219,8 +244,49 @@ export async function getLedger(investmentId: string): Promise<LedgerEntry[]> {
   return (data ?? []).map((r: any) => ({ ...r, amount: num(r.amount) }))
 }
 
+export async function getInvestmentTerms(investmentId: string): Promise<InvestmentTerm[]> {
+  const { data, error } = await db()
+    .from('investment_terms')
+    .select('*')
+    .eq('investment_id', investmentId)
+    .order('effective_from', { ascending: true })
+  if (error) {
+    // Before migration 00126 there's no terms history: the investment's own terms apply.
+    if (/investment_terms/.test(error.message)) return []
+    throw error
+  }
+  return (data ?? []).map((r: any) => ({ ...r, profit_share_pct: num(r.profit_share_pct) }))
+}
+
+/**
+ * New profit % and/or reinvest setting from a moment on (default now).
+ * Sales before it keep the old terms; the database refuses a start in the
+ * future or before the last change.
+ */
+export async function changeInvestmentTerms(input: {
+  investmentId: string
+  profitSharePct: number
+  reinvestProfit: boolean
+  effectiveFrom?: string
+  notes?: string
+}) {
+  const { error } = await db().rpc('change_investment_terms', {
+    p_investment_id: input.investmentId,
+    p_profit_share_pct: input.profitSharePct,
+    p_reinvest_profit: input.reinvestProfit,
+    p_effective_from: input.effectiveFrom ?? new Date().toISOString(),
+    p_notes: input.notes?.trim() || null,
+  })
+  if (error) {
+    if (/change_investment_terms/.test(error.message) && /function|schema cache/i.test(error.message)) {
+      throw new Error('Run migration 00126_investment_terms.sql in the Supabase SQL editor first.')
+    }
+    throw new Error(error.message)
+  }
+}
+
 export async function addLedgerEntry(
-  entry: { investment_id: string; entry_type: LedgerEntryType; amount: number; entry_date: string; notes?: string | null },
+  entry: { investment_id: string; entry_type: LedgerEntryType; amount: number; entry_date: string; notes?: string | null; payout_from?: PayoutFrom | null },
   userId: string
 ) {
   const { error } = await db().from('investment_ledger').insert({ ...entry, notes: entry.notes?.trim() || null, created_by: userId })
