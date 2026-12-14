@@ -20,6 +20,7 @@ import { blueprintPieces, countTarget, sanitizeShowItems, sanitizeStudioDesign, 
 import { sanitizeShot } from '@/lib/marketing/shot-list'
 import { CAST } from '@/lib/marketing/cast'
 import { checkShowItems, type ShowWarning } from '@/lib/marketing/explain-math'
+import { scriptSteps, withExactModel } from '@/lib/marketing/studio-exact'
 import { CREATIVE_STYLES, isCreativeStyle } from '@/lib/marketing/creative-styles'
 import { parseNarrationLanguage } from '@/lib/marketing/narration-language'
 
@@ -67,8 +68,13 @@ export async function POST(request: Request) {
     if (format === 'studio') {
       // Two calls, each within the route's time limit: design the 3D model, then direct each line.
       if (phase === 'design') {
-        const design = await designStudioModel({ lines: sentences.map((s) => s.text), productName, idea })
-        if (!design) return NextResponse.json({ error: 'Gemini returned an unusable 3D design — try again' }, { status: 502 })
+        const lines = sentences.map((s) => s.text)
+        const designed = await designStudioModel({ lines, productName, idea })
+        if (!designed) return NextResponse.json({ error: 'Gemini returned an unusable 3D design — try again' }, { status: 502 })
+        // Exact model (CHB walls on the real block grid) and the script's own step names.
+        let design = withExactModel(designed, lines)
+        const order = scriptSteps(lines, design)
+        if (order) design = { ...design, steps: order.names }
         return NextResponse.json({ design })
       }
       const design = sanitizeStudioDesign(rawDesign)
@@ -190,6 +196,9 @@ async function studioStoryboard(opts: {
     maxOutputTokens: 12000,
     temperature: 0.8,
   })
+  // The script's own "Step N:" lines decide the steps (Gemini numbers them its own way otherwise).
+  const order = scriptSteps(opts.sentences.map((s) => s.text), opts.design)
+  if (order && order.names.length !== opts.design.steps.length) opts.design = { ...opts.design, steps: order.names }
   const recap = opts.design.steps.length + 1
   // Calculation explainers have no problem model: they open on the real object (step 1).
   const firstStep = opts.design.explainer === 'calculate' || !opts.design.problem ? 1 : 0
@@ -201,6 +210,7 @@ async function studioStoryboard(opts: {
     let step = Math.round(Number(g.step))
     if (!Number.isFinite(step)) step = prev
     step = i === 0 ? (firstStep === 1 ? Math.max(1, Math.min(step || 1, recap - 1)) : 0) : i === n - 1 ? recap : Math.min(recap, Math.max(prev, step, firstStep))
+    if (order) step = order.steps[i]
     prev = step
     const caption = typeof g.caption === 'string' && g.caption.trim() && g.caption.trim() !== s.text.trim() ? g.caption.trim() : undefined
     const shown = (caption ?? s.text).toLowerCase()
@@ -216,7 +226,7 @@ async function studioStoryboard(opts: {
       start: s.start,
       headline: g.headline || (caption ?? s.text).split(/\s+/).slice(0, 4).join(' '),
       speaker: s.speaker,
-      studio: { step, key, card: g.card, focus: g.focus, size: g.size, move: g.move, effects: g.effects, cast, prop: g.prop, show: sanitizeShowItems(g.show) },
+      studio: { step, key, card: g.card, focus: g.focus, size: g.size, move: g.move, effects: g.effects, cast, prop: g.prop, show: sanitizeShowItems(g.show), ...(order?.noPill[i] ? { noPill: true } : {}) },
     }
   })
   // Precision guard: equations recomputed in code; quantities said but not shown are reported.

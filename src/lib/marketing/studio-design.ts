@@ -124,6 +124,8 @@ export interface StudioBeatV2 {
   prop?: string
   /** Up to 3 things shown on this line (measurements, counts, equations…). */
   show?: ShowItem[]
+  /** Hide the step counter on this line (calculation intro lines). */
+  noPill?: boolean
 }
 
 // ── Sanitizing (Gemini or browser → safe for the engine) ───────────────────
@@ -232,6 +234,7 @@ export function sanitizeBeatExtras(raw: Record<string, unknown>): Partial<Studio
   if (str(raw.prop, 24)) out.prop = str(raw.prop, 24)
   const show = sanitizeShowItems(raw.show)
   if (show.length) out.show = show
+  if (raw.noPill === true) out.noPill = true
   return out
 }
 

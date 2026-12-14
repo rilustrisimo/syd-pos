@@ -127,6 +127,13 @@ export function repairShowItems(text: string, show: ShowItem[], model?: { minX: 
   for (const it of items) {
     if (it.type === 'measure' && !it.label?.trim()) { const q = lengths.shift(); if (q) it.label = `${fmt(q.value)} ${LENGTH_UNIT[q.unit.toLowerCase()]}` }
   }
+  // A "measurement" whose label isn't a length (e.g. "79 pcs") is a total: count the pieces instead.
+  items.forEach((it, k) => {
+    if (it.type !== 'measure' || !it.label || /\d\s*(m|cm|mm|ft|in|inches|"|meters?|metro)\b/i.test(it.label)) return
+    const n = numIn(it.label)
+    if (n == null || !model?.part) return
+    items[k] = { type: 'count', part: model.part, value: fmt(n), label: it.label.replace(/^[\d.,\s]+/, '').trim() || 'pcs' }
+  })
   if (model?.part && /square ?met(er|re)|sqm|m²|metro kwadrado|kada metro/i.test(text) && !items.some((x) => x.type === 'count') && items.length < 3) {
     const per = said.find((q) => /^(pcs|piraso|pieces?|bloke|blocks?|chb)$/i.test(q.unit) && !shownNow().some((n) => close(n, q.value)))
     if (per) items.push({ type: 'count', part: model.part, region: { x: model.minX, y: model.minY, w: 1, h: 1 }, value: fmt(per.value), label: 'pcs per m²' })

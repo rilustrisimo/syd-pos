@@ -750,7 +750,7 @@ function studio3dStart() {
       start: s.start, end: s.end, spoken: s.spoken || s.headline || '', speaker: s.speaker, step, key: st.key, card,
       focus: st.focus, size: st.size, move: st.move, effects: st.effects || [], cast: st.cast || [], prop: st.prop || (/^prop:/.test(st.focus || '') ? st.focus.slice(5) : null),
       // Explain layer: measure / area / count / equation / highlight / add_extra / cutaway (see "Explain layer" below).
-      show: Array.isArray(st.show) ? st.show.slice(0, 3) : [], acts: [],
+      show: Array.isArray(st.show) ? st.show.slice(0, 3) : [], acts: [], noPill: st.noPill === true,
     }
   })
   // Steps only move forward (a scene without a step keeps the last one).
@@ -1329,7 +1329,7 @@ function studio3dStart() {
 
     // Step pill.
     const st = beat.step
-    pill.style.opacity = st >= 1 && st <= N && !beat.hasPanel ? '1' : '0'
+    pill.style.opacity = st >= 1 && st <= N && !beat.hasPanel && !beat.noPill ? '1' : '0'
     pillNum.textContent = String(clamp(st, 1, N))
     pillBars.forEach((b, i) => b.classList.toggle('on', i < st))
 
