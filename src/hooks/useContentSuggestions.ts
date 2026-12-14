@@ -455,3 +455,13 @@ export function useGenerateAiImage() {
     },
   })
 }
+
+/** Listens to the narration for delivery tags read out loud (free text model, no voice requests). */
+export async function checkNarration(id: string): Promise<{ checked: boolean; spoken: { tag: string; line: number; heard: string }[] }> {
+  try {
+    const res = await fetch('/api/content/check-narration', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ suggestion_id: id }) })
+    return res.ok ? await res.json() : { checked: false, spoken: [] }
+  } catch {
+    return { checked: false, spoken: [] }
+  }
+}

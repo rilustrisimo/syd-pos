@@ -30,11 +30,30 @@ const SINGLE_SPEAKER_ONLY = new Set(['gemini-3.1-flash-tts-preview'])
  * a tag (owner heard "Curious. Mas maraming…", Dec 2026). So the opening
  * emotion tag of each request is dropped; sounds ([sigh]) and later tags stay.
  */
+const OPENING_TAG = /^\s*\[(?!sigh|laughs|chuckles|gasp)[^\]\n]{1,30}\]\s*/i
+const dropOpeningTag = (say: string) => say.replace(OPENING_TAG, '') || say
+
 function withoutOpeningTag(lines: TtsLine[]): TtsLine[] {
   if (!lines.length) return lines
   const [first, ...rest] = lines
-  const say = first.say.replace(/^\s*\[(?!sigh|laughs|chuckles|gasp)[^\]\n]{1,30}\]\s*/i, '')
-  return [{ ...first, say: say || first.say }, ...rest]
+  return [{ ...first, say: dropOpeningTag(first.say) }, ...rest]
+}
+
+/**
+ * Multi-speaker parts: one part per speaker TURN (consecutive lines of the
+ * same speaker joined by newlines), without the tag that would open it.
+ * A tag at the very start of a part is read aloud now and then — tested
+ * Dec 2026: "[excited] Para sa…" right after a cast line came out as
+ * "Excited para sa…". Tags between lines inside a turn are acted, not read.
+ */
+export function speakerTurns(lines: TtsLine[]): { speaker: string; text: string }[] {
+  const turns: { speaker: string; text: string }[] = []
+  for (const l of lines) {
+    const last = turns[turns.length - 1]
+    if (last && last.speaker === l.speaker) last.text += `\n${l.say}`
+    else turns.push({ speaker: l.speaker, text: dropOpeningTag(l.say) })
+  }
+  return turns
 }
 
 export class GeminiTtsError extends Error {
@@ -54,7 +73,7 @@ async function callModel(model: string, lines: TtsLine[]): Promise<PcmAudio> {
   const voiceConfig = (name: string) => ({ prebuiltVoiceConfig: { voiceName: name } })
   const body = speakers.length > 1
     ? {
-        contents: [{ role: 'user', parts: lines.map((l) => ({ text: l.say, speechMetadata: { speaker: l.speaker } })) }],
+        contents: [{ role: 'user', parts: speakerTurns(lines).map((t) => ({ text: t.text, speechMetadata: { speaker: t.speaker } })) }],
         generationConfig: {
           responseModalities: ['AUDIO'],
           speechConfig: { multiSpeakerVoiceConfig: { speakerVoiceConfigs: speakers.map(([speaker, voice]) => ({ speaker, voiceConfig: voiceConfig(voice) })) } },

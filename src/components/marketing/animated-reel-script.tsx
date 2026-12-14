@@ -11,7 +11,7 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { ChevronDown, ChevronUp, Ear, Loader2, Mic, Sparkles } from 'lucide-react'
 import type { ContentSuggestion } from '@/hooks/useContentSuggestions'
-import { useGenerateVoiceScript, useSaveVoiceScript, useSynthesizeVoice, useTestVoice, useVoiceUsage } from '@/hooks/useContentSuggestions'
+import { checkNarration, useGenerateVoiceScript, useSaveVoiceScript, useSynthesizeVoice, useTestVoice, useVoiceUsage } from '@/hooks/useContentSuggestions'
 import { Input } from '@/components/ui/input'
 import { requestsNeeded, TTS_FINAL_MODELS, TTS_PREVIEW_MODELS, type TtsModelUsage } from '@/lib/marketing/tts-quota'
 import { Button } from '@/components/ui/button'
@@ -81,6 +81,12 @@ export function AnimatedReelScript({ suggestion, hasNarration, format, onFormatC
       if (r.notice) toast.warning(r.notice)
       else if (take === 'preview') toast.success('Rough draft ready — check pacing and pauses. Pronunciation may differ in the final voice.')
       else toast.success('Narration ready — listen to it, then make the storyboard')
+      // The voice now and then reads a [tag] aloud: listen for it (free text model, no voice requests).
+      checkNarration(suggestion.id).then((c) => {
+        if (!c.spoken.length) return
+        const where = c.spoken.map((x) => `line ${x.line} (“${x.heard}”)`).join(', ')
+        toast.warning(`The voice said a tag out loud: ${where}. Make the narration again, or remove that tag from the voice script first.`, { duration: 20000 })
+      })
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to make the narration')
     } finally {
