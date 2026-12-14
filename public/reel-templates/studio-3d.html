@@ -46,6 +46,22 @@
   .cta { position:absolute; left:0; right:0; top:1600px; text-align:center; font:800 54px Inter, Arial; color:#fff; opacity:0; }
   .cta b { color:#ffc53d; }
   .cta .sub { font:600 36px 'JetBrains Mono', monospace; color:#cfd3da; margin-top:14px; letter-spacing:1px; }
+  /* Explain layer: dimension lines, areas, counters, equations. */
+  .xsvg { position:absolute; inset:0; overflow:visible; }
+  .xsvg .mline { stroke:#ffc53d; stroke-width:6; stroke-linecap:round; filter:drop-shadow(0 0 6px rgba(255,197,61,.6)); }
+  .xsvg .mtick { stroke:#ffc53d; stroke-width:6; stroke-linecap:round; }
+  .xsvg .marea { fill:rgba(255,197,61,.22); stroke:#ffc53d; stroke-width:5; stroke-dasharray:18 10; }
+  .xsvg .marea.outline { fill:rgba(255,197,61,.08); }
+  .mlabel, .atag { position:absolute; padding:8px 20px; border-radius:14px; background:#ffc53d; color:#141414; font:700 38px 'JetBrains Mono', monospace; white-space:nowrap; box-shadow:0 10px 30px rgba(0,0,0,.45); }
+  .atag.plus { background:#3ddc84; }
+  .xpanel { position:absolute; left:50%; top:470px; transform:translate(-50%,0); padding:22px 38px; border-radius:24px; background:rgba(18,20,24,.94); border:2px solid rgba(255,197,61,.45);
+            box-shadow:0 24px 60px rgba(0,0,0,.55); color:#fff; font-family:'JetBrains Mono', monospace; text-align:center; white-space:nowrap; }
+  .xpanel.count .num { font-size:120px; font-weight:700; color:#ffc53d; line-height:1; }
+  .xpanel.count .lbl { font-size:30px; letter-spacing:2px; color:#cfd3da; margin-top:8px; text-transform:uppercase; }
+  .xpanel.eq { display:flex; gap:18px; align-items:baseline; font-size:58px; font-weight:700; }
+  .xpanel.eq span { display:inline-block; opacity:0; }
+  .xpanel.eq .op { color:#8d95a3; }
+  .xpanel.eq .res { color:#3ddc84; }
   .vignette { position:absolute; inset:0; background:radial-gradient(ellipse at 50% 55%, transparent 55%, rgba(0,0,0,.55) 100%); }
 </style>
 </head>

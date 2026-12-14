@@ -41,7 +41,7 @@ export function useGenerateStoryboard() {
     mutationFn: async ({ id, format }: { id: string; format?: ReelFormat }) => {
       if (format !== 'studio') return postJson<{ storyboard: Storyboard }>('/api/content/generate-storyboard', { suggestion_id: id, format })
       const { design } = await postJson<{ design: unknown }>('/api/content/generate-storyboard', { suggestion_id: id, format, phase: 'design' })
-      return postJson<{ storyboard: Storyboard }>('/api/content/generate-storyboard', { suggestion_id: id, format, phase: 'beats', design })
+      return postJson<{ storyboard: Storyboard; warnings?: { line: number; message: string }[] }>('/api/content/generate-storyboard', { suggestion_id: id, format, phase: 'beats', design })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['content_suggestions'] }),
   })

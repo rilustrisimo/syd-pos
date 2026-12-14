@@ -21,7 +21,8 @@ import { CAST, isCastId } from '@/lib/marketing/cast'
 import { AnimatedReelScript } from '@/components/marketing/animated-reel-script'
 import { CAMERA_MOVES, LOCATIONS, SHOT_SIZES, type Location, type Shot } from '@/lib/marketing/shot-list'
 import { STUDIO_KITS, STUDIO_KIT_IDS, type StudioBeat, type StudioCard, type StudioKitId } from '@/lib/marketing/studio-kits'
-import { STUDIO_MOVES, STUDIO_SIZES } from '@/lib/marketing/studio-design'
+import { STUDIO_MOVES, STUDIO_SIZES, type ShowItem } from '@/lib/marketing/studio-design'
+import { checkShowItems, fixEquation } from '@/lib/marketing/explain-math'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -116,12 +117,23 @@ export function AnimatedReelDialog({
       return base ? { ...base, scenes: base.scenes.map((s, j) => (j === i ? { ...s, ...patch } : s)) } : base
     })
 
+  // Numbers said vs. shown, per line (equation results are fixed when the storyboard is made).
+  const showWarnings = useMemo(() => {
+    const out: Record<number, string[]> = {}
+    if (!storyboard?.studio) return out
+    checkShowItems(storyboard.scenes.map((sc) => ({ text: sc.caption || sc.spoken, show: sc.studio?.show })), undefined, false)
+      .warnings.forEach((w) => { (out[w.line - 1] ??= []).push(w.message) })
+    return out
+  }, [storyboard])
+
   const handleGenerate = async () => {
     try {
-      const { storyboard: sb } = await generate.mutateAsync({ id: suggestion.id, format })
-      setEdited(sb)
+      const res = await generate.mutateAsync({ id: suggestion.id, format })
+      setEdited(res.storyboard)
       if (format === 'studio') setStyle('studio-3d')
-      toast.success('Storyboard ready — edit any text, then preview')
+      const warnings = (res as { warnings?: { line: number; message: string }[] }).warnings ?? []
+      if (warnings.length) toast.warning(`Storyboard ready — ${warnings.length} number check${warnings.length > 1 ? 's' : ''} to look at (marked ⚠ on the lines).`)
+      else toast.success('Storyboard ready — edit any text, then preview')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to make the storyboard')
     }
@@ -209,7 +221,7 @@ export function AnimatedReelDialog({
                         steps={storyboard.studio ? storyboard.studio.steps : STUDIO_KITS[storyboard.kit!].parts.map((p) => p.label)}
                         unit={storyboard.studio?.unit ?? (storyboard.kit ? STUDIO_KITS[storyboard.kit].unit : 'LAYER')}
                         props={storyboard.studio?.props.map((p) => ({ id: p.id, label: p.label })) ?? []}
-                        beat={scene.studio} onChange={(studio) => updateScene(i, { studio })} />
+                        beat={scene.studio} warnings={showWarnings[i] ?? []} onChange={(studio) => updateScene(i, { studio })} />
                     )}
                     {scene.shot && !scene.studio && <ShotEditor shot={scene.shot} onChange={(shot) => updateScene(i, { shot })} />}
                     <div className="grid gap-2 sm:grid-cols-2">
@@ -461,9 +473,22 @@ function ShotEditor({ shot, onChange }: { shot: Shot; onChange: (shot: Shot) => 
 
 
 /** Studio 3D beat: the step on screen, camera, product, the boxed key word and the spec card. */
-function StudioBeatEditor({ steps, unit, props, beat, onChange }: {
-  steps: string[]; unit: 'LAYER' | 'STEP'; props: { id: string; label: string }[]; beat: StudioBeat; onChange: (beat: StudioBeat) => void
+const SHOW_LABEL: Record<ShowItem['type'], string> = {
+  measure: '📏 measure', area: '▭ area', count: '🔢 count', equation: '🧮 equation', highlight: '✨ highlight', add_extra: '➕ extra', cutaway: '✂️ cutaway',
+}
+/** "2.8 m × 2 m = 5.6 m²" ↔ ["2.8 m", "×", "2 m", "=", "5.6 m²"] */
+const parseTerms = (text: string) => text.split(/\s+([×x*+÷/=−-])\s+/).map((x) => x.trim()).filter(Boolean)
+
+/** Studio 3D beat: the step on screen, camera, product, the boxed key word and the spec card. */
+function StudioBeatEditor({ steps, unit, props, beat, warnings, onChange }: {
+  steps: string[]; unit: 'LAYER' | 'STEP'; props: { id: string; label: string }[]; beat: StudioBeat; warnings: string[]; onChange: (beat: StudioBeat) => void
 }) {
+  const setShow = (k: number, patch: Partial<ShowItem> | null) => {
+    const list = [...(beat.show ?? [])]
+    if (patch === null) list.splice(k, 1)
+    else list[k] = { ...list[k], ...patch }
+    onChange({ ...beat, show: list.length ? list : undefined })
+  }
   const options = ['The problem', ...steps.map((p, n) => `${unit === 'LAYER' ? 'Layer' : 'Step'} ${n + 1}: ${p}`), 'Recap + call to action']
   const card: StudioCard = beat.card ?? { label: '', value: '', tone: 'neutral' }
   const setCard = (patch: Partial<StudioCard>) => {
@@ -516,6 +541,35 @@ function StudioBeatEditor({ steps, unit, props, beat, onChange }: {
           </SelectContent>
         </Select>
       </div>
+      {beat.show?.length ? (
+        <div className="space-y-1">
+          <p className="text-[10px] font-medium text-muted-foreground">On screen (measured, counted, calculated)</p>
+          {beat.show.map((it, k) => (
+            <div key={k} className="flex flex-wrap items-center gap-1.5">
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-900">{SHOW_LABEL[it.type]}{it.part ? ` · ${it.part}` : ''}</span>
+              {it.type === 'equation' ? (
+                <Input className="h-7 w-72 text-xs font-mono" value={(it.terms ?? []).join(' ')}
+                  onChange={(e) => setShow(k, { terms: parseTerms(e.target.value) })}
+                  onBlur={() => { const f = fixEquation(it.terms ?? []); if (f.changed) setShow(k, { terms: f.terms }) }} />
+              ) : (
+                <>
+                  {it.type === 'count' && (
+                    <Input className="h-7 w-20 text-xs font-mono" placeholder="count" maxLength={12} value={it.value ?? ''} onChange={(e) => setShow(k, { value: e.target.value })} />
+                  )}
+                  {it.type === 'add_extra' && (
+                    <Input className="h-7 w-16 text-xs font-mono" type="number" min={1} max={100} value={it.percent ?? 5} onChange={(e) => setShow(k, { percent: Number(e.target.value) || 5 })} />
+                  )}
+                  {it.type !== 'highlight' && it.type !== 'cutaway' && (
+                    <Input className="h-7 w-32 text-xs font-mono" placeholder="label" maxLength={24} value={it.label ?? ''} onChange={(e) => setShow(k, { label: e.target.value })} />
+                  )}
+                </>
+              )}
+              <button type="button" className="text-[11px] text-muted-foreground hover:text-red-600" onClick={() => setShow(k, null)} aria-label="Remove">✕</button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {warnings.map((w, k) => <p key={k} className="text-[11px] text-amber-700">⚠ {w}</p>)}
       {beat.step === steps.length + 1 && <p className="text-[10px] text-muted-foreground">Recap: all parts separate in an exploded view.</p>}
     </div>
   )

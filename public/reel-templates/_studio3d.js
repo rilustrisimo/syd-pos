@@ -587,7 +587,8 @@ function studio3dStart() {
     place(root); root.updateMatrixWorld(true)
     // Problem version (same footprint), or an aged copy of the model when none was designed.
     const prob = new THREE.Group(), defects = []
-    const probParts = D.problem ? D.problem.parts : D.model.parts.map((p, i) => Object.assign({}, p, { state: i === 0 ? 'cracked' : /galvanized|steel|rebar|painted_metal/.test(p.material) ? 'rusty' : p.state }))
+    // Calculation explainers have no "problem" version unless one was designed.
+    const probParts = D.problem ? D.problem.parts : D.explainer === 'calculate' ? [] : D.model.parts.map((p, i) => Object.assign({}, p, { state: i === 0 ? 'cracked' : /galvanized|steel|rebar|painted_metal/.test(p.material) ? 'rusty' : p.state }))
     probParts.forEach((p) => { const o = buildPart(Object.assign({}, p, { enter: 'drop' })); prob.add(o) })
     prob.updateMatrixWorld(true)
     prob.children.slice().forEach((o) => addDefects(prob, o, defects))
@@ -646,7 +647,19 @@ function studio3dStart() {
     if (L.hat === 'cap') { const c = vinyl(L.hatColor); head.add(mesh(new THREE.SphereGeometry(0.198, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2.2), c, 0, 0.04, 0)); head.add(rbox(0.2, 0.02, 0.15, 0.008, c, 0, 0.07, 0.2)) }
     if (L.hat === 'bun') { head.add(mesh(new THREE.SphereGeometry(0.2, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), dark, 0, 0.02, -0.01)); head.add(mesh(new THREE.SphereGeometry(0.09, 16, 12), dark, 0, 0.12, -0.17)) }
     if (L.hat === 'towel') { const tw = mesh(new THREE.TorusGeometry(0.17, 0.05, 10, 24), vinyl(0xf4f4f0), 0, 0.1, 0); tw.rotation.x = Math.PI / 2; head.add(tw); head.add(mesh(new THREE.SphereGeometry(0.17, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), vinyl(0xf4f4f0), 0, 0.1, 0)) }
-    const arm = (x) => { const p = new THREE.Group(); p.position.set(x, 1.36, 0); p.add(mesh(new THREE.CapsuleGeometry(0.055, 0.44, 6, 12), shirt, 0, -0.26, 0)); p.add(mesh(new THREE.SphereGeometry(0.06, 14, 10), skin, 0, -0.55, 0)); body.add(p); return p }
+    // Hand props (shown by the measure / calculate / write actions).
+    const handProps = () => {
+      const hp = new THREE.Group(); hp.position.set(0, -0.6, 0.05)
+      const tape = group(rbox(0.11, 0.11, 0.05, 0.02, phys(0xffc53d, { roughness: 0.4, clearcoat: 0.6 })), box(0.5, 0.012, 0.025, std(0xf4d35e, { roughness: 0.5 }), 0.28, -0.03, 0))
+      const calc = group(rbox(0.11, 0.17, 0.02, 0.01, phys(0x23262b, { roughness: 0.4 })), box(0.085, 0.045, 0.004, std(0x9fe3a0, { emissive: lin(0x7fd38a), emissiveIntensity: 0.6 }), 0, 0.045, 0.012))
+      calc.rotation.x = -0.9
+      const pad = group(box(0.16, 0.22, 0.012, std(0xf6f3ea, { roughness: 0.9 })), box(0.16, 0.03, 0.016, std(0x3d6fb6), 0, 0.1, 0))
+      pad.rotation.x = -0.8
+      hp.add(tape, calc, pad); tape.visible = calc.visible = pad.visible = false
+      hp.userData = { tape, calc, pad }
+      return hp
+    }
+    const arm = (x) => { const p = new THREE.Group(); p.position.set(x, 1.36, 0); p.add(mesh(new THREE.CapsuleGeometry(0.055, 0.44, 6, 12), shirt, 0, -0.26, 0)); p.add(mesh(new THREE.SphereGeometry(0.06, 14, 10), skin, 0, -0.55, 0)); const hp = handProps(); p.add(hp); p.userData.held = hp.userData; body.add(p); return p }
     const arms = [arm(-0.27), arm(0.27)]
     g.userData = { body, head, mouth, legs, arms }
     g.traverse((o) => { if (o.isMesh) o.castShadow = true })
@@ -658,6 +671,7 @@ function studio3dStart() {
     body.position.y = 0; body.rotation.set(0, 0, 0); head.rotation.set(0, 0, 0)
     legs.forEach((l) => l.rotation.set(0, 0, 0)); arms.forEach((a) => a.rotation.set(0, 0, 0))
     arms[0].rotation.z = -0.08; arms[1].rotation.z = 0.08
+    arms.forEach((a) => { const h = a.userData.held; h.tape.visible = h.calc.visible = h.pad.visible = false })
     const s = Math.sin, near = toward > 0 ? arms[1] : arms[0], far = toward > 0 ? arms[0] : arms[1]
     body.scale.y = 1 + s(u * 2.2) * 0.008
     switch (action) {
@@ -671,6 +685,12 @@ function studio3dStart() {
       case 'celebrate': arms[0].rotation.z = -2.7; arms[1].rotation.z = 2.7; body.position.y = Math.abs(s(u * 6)) * 0.12; break
       case 'shrug': arms[0].rotation.z = -0.7; arms[1].rotation.z = 0.7; body.position.y = Math.abs(s(u * 3)) * 0.02; break
       case 'talk': far.rotation.x = -0.6 + s(u * 3) * 0.25; far.rotation.z = -toward * 0.2; head.rotation.x = s(u * 5) * 0.05; break
+      // Stretching a tape measure toward the model.
+      case 'measure': near.rotation.z = toward * 1.35; near.rotation.x = -0.25; near.userData.held.tape.visible = true; near.userData.held.tape.scale.x = toward; far.rotation.x = -0.5; head.rotation.y = toward * 0.4; break
+      // Working it out on a calculator held at the chest.
+      case 'calculate': near.rotation.x = -1.25; near.rotation.z = -toward * 0.45; near.userData.held.calc.visible = true; far.rotation.x = -1.05 + s(u * 10) * 0.06; far.rotation.z = toward * 0.4; head.rotation.x = 0.28; break
+      // Writing the numbers on a notepad.
+      case 'write': far.rotation.x = -1.2; far.rotation.z = toward * 0.4; far.userData.held.pad.visible = true; near.rotation.x = -1.0 + s(u * 12) * 0.08; near.rotation.z = -toward * 0.35; head.rotation.x = 0.3; break
     }
     mouth.scale.y = talking ? 0.35 + Math.abs(s(u * 15)) * 0.9 : 0.35
   }
@@ -729,6 +749,8 @@ function studio3dStart() {
     return {
       start: s.start, end: s.end, spoken: s.spoken || s.headline || '', speaker: s.speaker, step, key: st.key, card,
       focus: st.focus, size: st.size, move: st.move, effects: st.effects || [], cast: st.cast || [], prop: st.prop || (/^prop:/.test(st.focus || '') ? st.focus.slice(5) : null),
+      // Explain layer: measure / area / count / equation / highlight / add_extra / cutaway (see "Explain layer" below).
+      show: Array.isArray(st.show) ? st.show.slice(0, 3) : [], acts: [],
     }
   })
   // Steps only move forward (a scene without a step keeps the last one).
@@ -816,6 +838,19 @@ function studio3dStart() {
   /** What a beat looks at (and how big it is) in world space. */
   function focusOf(i) {
     const b = beats[i], f = b.focus || ''
+    // Frame what's being measured / counted on this line.
+    // (also when the line measures/counts something and isn't about a person or a product)
+    const measures = b.acts.some((a) => a.view && a.type !== 'highlight' && a.type !== 'cutaway')
+    if (f === 'show' || (measures && !f.startsWith('cast:') && !f.startsWith('prop:') && !b.prop)) {
+      // Everything shown on this line in one frame (and the cast beside it).
+      const vs = b.acts.filter((x) => x.view).map((x) => x.view)
+      if (vs.length) {
+        const c = vs.reduce((acc, v) => acc.add(v.c), new THREE.Vector3()).multiplyScalar(1 / vs.length)
+        let r = Math.max(...vs.map((v) => v.c.distanceTo(c) + v.r))
+        b.cast.forEach((cm) => { const x = spotFor(b, cm); r = Math.max(r, Math.abs(x.x - c.x) + 0.5) })
+        return { target: c, r, kind: 'show' }
+      }
+    }
     if (f.startsWith('cast:') && figures[f.slice(5)] && b.cast.some((c) => c.cast === f.slice(5))) {
       const c = b.cast.find((x) => x.cast === f.slice(5)), p = spotFor(b, c)
       return { target: p.clone().setY(1.25).lerp(CENTER, 0.3), r: 1.0, kind: 'cast' }
@@ -838,10 +873,11 @@ function studio3dStart() {
     const size = b.size || (fo.kind === 'part' ? 'medium' : 'wide')
     // Portrait frames are narrow: fit the subject's width with the horizontal field of view.
     const fit = fo.r / HTAN
-    let dist = fo.kind === 'cast' ? { wide: 7.5, medium: 4.6, close: 3.0 }[size]
+    let dist = fo.kind === 'show' ? clamp((fo.r / HTAN) * ({ wide: 1.08, medium: 0.95, close: 0.8 }[size]), 1.5, 18)
+      : fo.kind === 'cast' ? { wide: 7.5, medium: 4.6, close: 3.0 }[size]
       : fo.kind === 'prop' ? { wide: 5.6, medium: 3.8, close: 2.7 }[size]
       : fit * ({ wide: b.step === RECAP ? 1.15 : 1.05, medium: 0.95, close: 0.72 }[size])
-    if (fo.kind !== 'cast' && fo.kind !== 'prop') dist = Math.max(dist, 2.2)
+    if (fo.kind !== 'cast' && fo.kind !== 'prop' && fo.kind !== 'show') dist = Math.max(dist, 2.2)
     let yaw = kit.yaw0 + YAW[i % YAW.length] * kit.span, el = clamp(kit.elev + ELV[i % ELV.length], 0.04, 1.2)
     switch (b.move) {
       case 'orbit_left': yaw += 0.45 * kit.span * p; break
@@ -870,7 +906,11 @@ function studio3dStart() {
       c = { pos: a.pos.lerp(c.pos, k), target: a.target.lerp(c.target, k) }
     }
     camera.position.copy(c.pos); camera.lookAt(c.target)
+    // Labels project 3D points this frame: the camera matrices must be current.
+    camera.updateMatrixWorld(true)
     bokeh.uniforms.focus.value = c.pos.distanceTo(c.target)
+    // Wide shots of big subjects: the backdrop fog starts just behind the subject.
+    const fd = c.pos.distanceTo(c.target); scene.fog.near = Math.max(10, fd + 2); scene.fog.far = scene.fog.near + 16
     return i
   }
 
@@ -924,6 +964,216 @@ function studio3dStart() {
     Object.assign(lead.line.style, { left: cx + 'px', top: cy + 'px', width: len + 'px', transform: `rotate(${Math.atan2(ay - cy, ax - cx)}rad)`, opacity: String(clamp(p * 1.4)) })
     Object.assign(lead.dot.style, { left: ax + 'px', top: ay + 'px', opacity: String(clamp((p - 0.5) * 2)) })
     return true
+  }
+
+  // ── Explain layer ──────────────────────────────────────────────────────
+  // Per line, up to 3 "show" items that make the numbers visible, played in
+  // order across the line (src/lib/marketing/studio-design.ts, SHOW_TYPES):
+  //   measure   {from, to, label}        dimension line with end ticks + label
+  //   area      {region, label}          translucent rectangle on the front face
+  //   count     {part?, region?, value, label}  matching blocks light up one by one, a counter counts to `value`
+  //   equation  {terms}                  big equation, terms pop in, the result counts up
+  //   highlight {part}                   that part glows, everything else fades
+  //   add_extra {part, percent, label}   extra pieces drop in beside the model ("+5%")
+  //   cutaway   {part, axis}             the part is cut open to show inside
+  // Coordinates are model metres: the blueprint's own space = kit.root's local space.
+  const svgNS = 'http://www.w3.org/2000/svg'
+  const xsvg = document.createElementNS(svgNS, 'svg'); xsvg.setAttribute('class', 'xsvg'); xsvg.setAttribute('width', W); xsvg.setAttribute('height', H)
+  ui.insertBefore(xsvg, caption)
+  const sEl = (tag, attrs) => { const e = document.createElementNS(svgNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); xsvg.appendChild(e); return e }
+  kit.root.updateMatrixWorld(true)
+  const rootInv = kit.root.matrixWorld.clone().invert()
+  const LB = new THREE.Box3().setFromObject(kit.root).applyMatrix4(rootInv) // model-space bounds
+  const FRONT = LB.max.z + 0.03
+  const toWorld = (p, z) => kit.root.localToWorld(new THREE.Vector3(Number(p[0]) || 0, Number(p[1]) || 0, p[2] == null ? (z ?? FRONT) : Number(p[2])))
+  const proj = (v) => { const q = v.clone().project(camera); return [(q.x + 1) / 2 * W, (1 - q.y) / 2 * H] }
+  const numOf = (s) => { const m = String(s ?? '').replace(/,/g, '').match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null }
+  const fmtLike = (v, sample) => { const dec = (String(sample).match(/\.(\d+)/) || [, ''])[1].length; return v.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) }
+
+  // Every addressable piece (copies of repeated parts, kit stagger pieces) with its model-space box.
+  const pieces = []
+  kit.parts.forEach((stepG) => stepG.children.forEach((pObj) => {
+    const u = pObj.userData
+    if (u.instances || u.enter === 'stagger') pObj.children.forEach((c) => pieces.push({ obj: c, part: String(u.name || '').toLowerCase() }))
+  }))
+  pieces.forEach((it) => { it.box = new THREE.Box3().setFromObject(it.obj).applyMatrix4(rootInv); it.meshes = []; it.obj.traverse((m) => { if (m.isMesh && !Array.isArray(m.material)) it.meshes.push(m) }) })
+  const partMatch = (f) => { const q = String(f || '').toLowerCase().trim(); return (it) => !q || it.part.includes(q) || q.includes(it.part) && it.part.length > 2 }
+  /** Pieces in a front-face rectangle, with how much of each is inside (halves count as 0.5). */
+  function piecesIn(region, filter) {
+    const r = region && [region.x, region.y, region.w, region.h].every((v) => Number.isFinite(Number(v))) ? region : null
+    return pieces.filter(filter).map((it) => {
+      if (!r) return { it, w: 1 }
+      const bx = it.box, ox = Math.max(0, Math.min(bx.max.x, r.x + r.w) - Math.max(bx.min.x, r.x)), oy = Math.max(0, Math.min(bx.max.y, r.y + r.h) - Math.max(bx.min.y, r.y))
+      const area = Math.max(1e-6, (bx.max.x - bx.min.x) * (bx.max.y - bx.min.y))
+      return { it, w: Math.round((ox * oy / area) * 4) / 4 }
+    }).filter((x) => x.w >= 0.2).sort((a, b) => a.it.box.min.y - b.it.box.min.y || a.it.box.min.x - b.it.box.min.x)
+  }
+  const boundsOf = (list) => { const b = new THREE.Box3(); list.forEach((x) => b.union(x.it ? x.it.box : x.box)); return b }
+  const viewOfBox = (b, pad = 0.8) => { const c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3()); return { c: kit.root.localToWorld(c), r: Math.max(0.35, Math.max(sz.x, sz.y) * kit.scale * pad) } }
+
+  // Material overrides (highlight glow, ghosting, cutaways) — reset every frame.
+  const overridden = [], matClones = new Map()
+  const variant = (src, kind, make) => { const k = src.uuid + kind; let m = matClones.get(k); if (!m) { m = make(src.clone()); matClones.set(k, m) } return m }
+  const glowMat = (src) => variant(src, 'glow', (m) => { if (m.emissive) { m.emissive = lin(0xffc53d); m.emissiveIntensity = 0.55 } return m })
+  const ghostMat = (src) => variant(src, 'ghost', (m) => { m.transparent = true; m.opacity = 0.16; m.depthWrite = false; return m })
+  function setMat(m, mat) { if (m.userData.mat0 == null) m.userData.mat0 = m.material; overridden.push(m); m.material = mat }
+  function resetMats() { for (const m of overridden) m.material = m.userData.mat0; overridden.length = 0 }
+  const allMeshes = []; kit.root.traverse((m) => { if (m.isMesh && !Array.isArray(m.material)) allMeshes.push(m) })
+
+  const xui = (cls, html) => { const e = el('div', cls, html); e.style.opacity = '0'; ui.appendChild(e); return e }
+  const SHOW_TYPES = ['measure', 'area', 'count', 'equation', 'highlight', 'add_extra', 'cutaway']
+  beats.forEach((b) => {
+    const items = b.show.filter((x) => x && SHOW_TYPES.includes(x.type))
+    const len = Math.max(0.8, b.end - b.start), n = items.length
+    b.acts = items.map((x, k) => {
+      const a = Object.assign({}, x, { t0: b.start + 0.2 + (len - 0.45) * (k / n), t1: b.start + 0.2 + (len - 0.45) * ((k + 1) / n) })
+      try {
+        if (a.type === 'measure' && Array.isArray(a.from) && Array.isArray(a.to)) {
+          a.line = sEl('line', { class: 'mline' }); a.tA = sEl('line', { class: 'mtick' }); a.tB = sEl('line', { class: 'mtick' })
+          a.tag = xui('mlabel', esc(a.label || ''))
+          const A = toWorld(a.from), B = toWorld(a.to)
+          a.A = A; a.B = B; a.view = { c: A.clone().lerp(B, 0.5), r: Math.max(0.4, A.distanceTo(B) * 0.6) }
+        } else if ((a.type === 'area' || a.type === 'count') && a.region) {
+          const r = a.region, z = r.z
+          a.corners = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]].map((p) => toWorld([p[0], p[1], z]))
+          a.poly = sEl('polygon', { class: a.type === 'area' ? 'marea' : 'marea outline' })
+          if (a.type === 'area') a.tag = xui('atag', esc(a.label || ''))
+          a.view = viewOfBox(new THREE.Box3(new THREE.Vector3(r.x, r.y, FRONT), new THREE.Vector3(r.x + r.w, r.y + r.h, FRONT)))
+        }
+        if (a.type === 'count') {
+          a.sel = piecesIn(a.region, partMatch(a.part))
+          if (!a.view && a.sel.length) a.view = viewOfBox(boundsOf(a.sel))
+          const given = a.value ?? (Array.isArray(a.to) ? null : a.to)
+          const target = numOf(given) ?? a.sel.reduce((s2, x) => s2 + x.w, 0)
+          a.target = target; a.sample = given ?? String(target)
+          a.panel = xui('xpanel count', `<div class="num">0</div><div class="lbl">${esc(a.label || '')}</div>`)
+          a.numEl = a.panel.querySelector('.num')
+        } else if (a.type === 'equation' && Array.isArray(a.terms) && a.terms.length) {
+          const eq = a.terms.indexOf('=')
+          a.panel = xui('xpanel eq', a.terms.map((tm, j) => `<span class="${tm === '=' || /^[×x*+\-÷/]$/.test(tm) ? 'op' : j > eq && eq >= 0 ? 'res' : 'tm'}">${esc(tm)}</span>`).join(''))
+          a.spans = [...a.panel.querySelectorAll('span')]
+          const last = a.terms[a.terms.length - 1]
+          a.resNum = eq >= 0 ? numOf(last) : null; a.resText = last
+        } else if (a.type === 'highlight' || a.type === 'cutaway') {
+          a.sel = pieces.filter(partMatch(a.part)).map((it) => ({ it, w: 1 }))
+          a.partObjs = []
+          kit.parts.forEach((g) => g.children.forEach((pObj) => { if (partMatch(a.part)({ part: String(pObj.userData.name || '').toLowerCase() }) && a.part) a.partObjs.push(pObj) }))
+          if (!a.partObjs.length && a.part) a.partObjs = pieces.filter(partMatch(a.part)).map((x) => x.obj)
+          const meshes = []; a.partObjs.forEach((o) => o.traverse((m) => { if (m.isMesh && !Array.isArray(m.material)) meshes.push(m) }))
+          a.meshes = meshes
+          if (meshes.length) { const bb = new THREE.Box3(); a.partObjs.forEach((o) => bb.union(new THREE.Box3().setFromObject(o).applyMatrix4(rootInv))); a.view = viewOfBox(bb); a.mbox = bb }
+          if (a.type === 'cutaway' && a.mbox) {
+            const ax = ['x', 'y', 'z'].includes(a.axis) ? a.axis : 'y'
+            a.plane = new THREE.Plane(new THREE.Vector3(ax === 'x' ? -1 : 0, ax === 'y' ? -1 : 0, ax === 'z' ? -1 : 0), 0)
+            a.ax = ax
+            a.cutMats = new Map()
+          }
+        } else if (a.type === 'add_extra') {
+          const src = pieces.filter(partMatch(a.part))
+          const pct = numOf(a.percent) ?? 5
+          const count = clamp(Math.ceil(src.length * pct / 100), 1, 12)
+          if (src.length) {
+            const proto = src[0], sz = proto.box.getSize(new THREE.Vector3())
+            a.extra = []
+            for (let k = 0; k < count; k++) {
+              const c = proto.obj.clone(true)
+              const col = k % 3, row = Math.floor(k / 3)
+              c.position.set(LB.max.x + 0.35 + col * (sz.x + 0.04) + sz.x / 2 - (proto.box.min.x + sz.x / 2) + proto.obj.position.x, proto.obj.position.y - proto.box.min.y + row * (sz.y + 0.01), proto.obj.position.z)
+              c.visible = false; kit.root.add(c); a.extra.push(c)
+            }
+            a.extra.forEach((c) => { c.userData.home = c.position.clone() })
+            // Frame the extra pieces with the near end of the model beside them.
+            const stackW = 3 * (sz.x + 0.04), bb = new THREE.Box3(new THREE.Vector3(LB.max.x - stackW * 0.8, 0, LB.min.z), new THREE.Vector3(LB.max.x + 0.35 + stackW, Math.max(1, Math.ceil(count / 3) * (sz.y + 0.01)), LB.max.z))
+            a.view = viewOfBox(bb, 0.6)
+            a.tagAt = toWorld([LB.max.x + 0.35 + 1.5 * (sz.x + 0.04), Math.ceil(count / 3) * (sz.y + 0.01) + 0.15, proto.box.max.z])
+            a.tag = xui('atag plus', esc(a.label || `+${pct}%`))
+          }
+        }
+      } catch (e) { console.error('show item failed', x, e) }
+      return a
+    })
+    b.hasPanel = b.acts.some((a) => a.panel)
+  })
+  const allActs = beats.flatMap((b) => b.acts)
+
+  /** Draws the current line's show items at time t. */
+  function explainAt(t, bi) {
+    resetMats()
+    allActs.forEach((a) => {
+      if (a.line) { a.line.style.opacity = '0'; a.tA.style.opacity = '0'; a.tB.style.opacity = '0' }
+      if (a.poly) a.poly.style.opacity = '0'
+      if (a.tag) a.tag.style.opacity = '0'
+      if (a.panel) a.panel.style.opacity = '0'
+      if (a.extra) a.extra.forEach((c) => { c.visible = false })
+    })
+    const b = beats[bi]
+    const fadeOut = 1 - win(t, b.end - 0.25, b.end)
+    const panels = b.acts.filter((a) => a.panel)
+    b.acts.forEach((a) => {
+      const p = win(t, a.t0, a.t0 + 0.6) * fadeOut
+      if (p <= 0) return
+      if (a.type === 'measure' && a.line) {
+        const [ax, ay] = proj(a.A), [bx, by] = proj(a.B), k = easeOut(p)
+        const ex = ax + (bx - ax) * k, ey = ay + (by - ay) * k, L = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / L * 22, ny = (bx - ax) / L * 22
+        a.line.setAttribute('x1', ax); a.line.setAttribute('y1', ay); a.line.setAttribute('x2', ex); a.line.setAttribute('y2', ey)
+        a.tA.setAttribute('x1', ax - nx); a.tA.setAttribute('y1', ay - ny); a.tA.setAttribute('x2', ax + nx); a.tA.setAttribute('y2', ay + ny)
+        a.tB.setAttribute('x1', bx - nx); a.tB.setAttribute('y1', by - ny); a.tB.setAttribute('x2', bx + nx); a.tB.setAttribute('y2', by + ny)
+        a.line.style.opacity = String(fadeOut); a.tA.style.opacity = String(fadeOut); a.tB.style.opacity = String(k > 0.97 ? fadeOut : 0)
+        const lp = clamp((p - 0.6) * 2.5)
+        a.tag.style.opacity = String(lp)
+        a.tag.style.left = ((ax + bx) / 2) + 'px'; a.tag.style.top = ((ay + by) / 2) + 'px'
+        a.tag.style.transform = `translate(-50%, -50%) scale(${0.8 + 0.2 * easeOut(lp)})`
+      }
+      if (a.poly) {
+        const g = easeOut(p), cs = a.corners.map(proj), cx = (cs[0][0] + cs[2][0]) / 2, cy = (cs[0][1] + cs[2][1]) / 2
+        a.poly.setAttribute('points', cs.map(([x, y]) => `${cx + (x - cx) * g},${cy + (y - cy) * g}`).join(' '))
+        a.poly.style.opacity = String(fadeOut)
+        if (a.tag) { a.tag.style.opacity = String(clamp((p - 0.5) * 2.5)); a.tag.style.left = cx + 'px'; a.tag.style.top = Math.min(...cs.map((c) => c[1])) + 'px'; a.tag.style.transform = 'translate(-50%, -120%)' }
+      }
+      if (a.type === 'count' && a.sel) {
+        // Pieces light up one by one over ~70% of the item's time; the counter follows.
+        const span = Math.max(0.8, Math.min(2.4, (a.t1 - a.t0) * 0.6)), k = clamp((t - a.t0 - 0.3) / span)
+        const lit = Math.floor(k * a.sel.length + 1e-6)
+        a.sel.forEach((x, j) => { if (j < lit || k >= 1) x.it.meshes.forEach((m) => setMat(m, glowMat(m.userData.mat0 ?? m.material))) })
+        a.numEl.textContent = fmtLike(a.target * easeOut(k), a.sample)
+      }
+      if (a.type === 'equation' && a.spans) {
+        const k = clamp((t - a.t0) / Math.max(0.6, Math.min(1.8, (a.t1 - a.t0) * 0.55))), n = a.spans.length
+        a.spans.forEach((sp, j) => { const on = clamp(k * n - j); sp.style.opacity = String(on); sp.style.transform = `scale(${0.6 + 0.4 * back(on)})` })
+        const res = a.spans[n - 1], rk = clamp(k * n - (n - 1))
+        if (a.resNum != null && rk > 0 && rk < 1) res.textContent = a.resText.replace(/-?[\d,]*\.?\d+/, fmtLike(a.resNum * easeOut(rk), a.resText.replace(/,/g, '')))
+        else res.textContent = a.resText
+      }
+      if (a.type === 'highlight' && a.meshes && a.meshes.length) {
+        const mine = new Set(a.meshes)
+        allMeshes.forEach((m) => { if (!mine.has(m)) setMat(m, ghostMat(m.userData.mat0 ?? m.material)) })
+        a.meshes.forEach((m) => setMat(m, glowMat(m.userData.mat0 ?? m.material)))
+      }
+      if (a.type === 'cutaway' && a.plane && a.mbox) {
+        const lo = a.mbox.min[a.ax], hi = a.mbox.max[a.ax], cut = lerp(hi + 0.02, (lo + hi) / 2, easeOut(p))
+        // Plane in world space: the model space value scaled into the scene.
+        const w = toWorld([a.ax === 'x' ? cut : 0, a.ax === 'y' ? cut : 0, a.ax === 'z' ? cut : 0])
+        a.plane.constant = a.ax === 'x' ? w.x : a.ax === 'y' ? w.y : w.z
+        a.meshes.forEach((m) => {
+          const src = m.userData.mat0 ?? m.material
+          let cm = a.cutMats.get(src.uuid)
+          if (!cm) { cm = src.clone(); cm.clippingPlanes = [a.plane]; cm.clipShadows = true; cm.side = THREE.DoubleSide; a.cutMats.set(src.uuid, cm) }
+          setMat(m, cm)
+        })
+      }
+      if (a.extra) {
+        a.extra.forEach((c, j) => { const kk = win(t, a.t0 + j * 0.08, a.t0 + j * 0.08 + 0.5); c.visible = kk > 0; c.position.copy(c.userData.home); c.position.y += (1 - easeOut(kk)) * 1.2 })
+        const [tx, ty] = proj(a.tagAt), lp = clamp((p - 0.5) * 2.5)
+        a.tag.style.opacity = String(lp); a.tag.style.left = tx + 'px'; a.tag.style.top = ty + 'px'; a.tag.style.transform = `translate(-50%, -100%) scale(${0.8 + 0.2 * back(lp)})`
+      }
+      if (a.panel) {
+        // One panel at a time: it stays until the next panel item of this line starts.
+        const next = panels[panels.indexOf(a) + 1], until = next ? win(t, next.t0 - 0.15, next.t0 + 0.1) : 0
+        const v = clamp(p * 1.6) * (1 - until)
+        a.panel.style.opacity = String(v)
+        a.panel.style.transform = `translate(-50%, 0) scale(${0.9 + 0.1 * easeOut(clamp(p * 1.6))})`
+      }
+    })
   }
 
   // ── Part animation ─────────────────────────────────────────────────────
@@ -1079,16 +1329,20 @@ function studio3dStart() {
 
     // Step pill.
     const st = beat.step
-    pill.style.opacity = st >= 1 && st <= N ? '1' : '0'
+    pill.style.opacity = st >= 1 && st <= N && !beat.hasPanel ? '1' : '0'
     pillNum.textContent = String(clamp(st, 1, N))
     pillBars.forEach((b, i) => b.classList.toggle('on', i < st))
 
+    // Measuring / counting / equations for this line.
+    explainAt(t, bi)
+
     // Spec card (one per line), with a leader line to its part or product.
+    // Lines with an equation or counter panel show that instead.
     let led = false
     cards.forEach((c, i) => {
       if (!c) return
       const b = beats[i]
-      if (i !== bi) { c.style.opacity = '0'; return }
+      if (i !== bi || b.hasPanel) { c.style.opacity = '0'; return }
       const p = win(t, b.start + 0.3, b.start + 0.75) * (1 - win(t, b.end - 0.3, b.end))
       const partView = b.step >= 1 && b.step <= N
       const anchor = b.prop && props[b.prop] ? pedTop.clone() : partView ? anchorNow(kit.parts[b.step - 1]) : null

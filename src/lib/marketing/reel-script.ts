@@ -222,11 +222,27 @@ studio that builds up part by part while a narrator explains — like the
 best "how it's built" explainers on Reels and TikTok. Studio-styled
 characters from the cast can stand beside the model.
 
+Two kinds of explainer — pick the one the post is about:
+A. BUILD (how something is built or fixed right): the model builds up part
+   by part. Structure below.
+B. CALCULATE (how much / how many to buy: hollow blocks for a wall, bags
+   of cement for a slab, sheets for a roof, paint for a room, tiles for a
+   floor): the 3D model is the real object, and every number you say is
+   MEASURED, COUNTED and CALCULATED on screen (dimension lines, a 1 m²
+   square with the blocks counted, an equation, extra pieces for the
+   allowance). Structure: hook (the buying worry) → "the simple formula" →
+   3–4 steps ("Step 1:" … each with ONE number idea per line) → a WORKED
+   EXAMPLE with real numbers (e.g. a 3 m × 2 m wall → 6 m² × 12.5 = 75 pcs
+   + 5% = 79 pcs) → the answer → CTA. Use standard, published sizes and
+   rules of thumb (CHB 40 × 20 cm → 12.5 pcs per m²; 5–10% allowance for
+   cuts and breakage) and make the arithmetic correct. Say numbers the
+   way they'll be shown, with units (meters, square meters, pieces, %).
+
 Rules:
-- Subject: ONE thing people build, fix, renovate or install (a roof, a
-  slab, a wall, a CR, a ceiling, a fence, wiring, a store extension, a
-  water tank stand…) that fits the post. 3–6 parts or steps, in build order.
-- Structure: (1) a hook line about the PROBLEM the viewer has, (2) one line
+- Subject: ONE thing people build, fix, renovate, install or buy materials
+  for (a roof, a slab, a wall, a CR, a ceiling, a fence, wiring, a store
+  extension, a water tank stand…) that fits the post. 3–6 parts or steps.
+- BUILD structure: (1) a hook line about the PROBLEM the viewer has, (2) one line
   that sets up "the N layers/steps", (3) for each part IN ORDER: a line that
   starts with the unit and number ("Layer 1:", "Step 2:" — or the language's
   natural equivalent) and names the part, and optionally one short line on
@@ -236,7 +252,8 @@ Rules:
   the problem, a tip, the thumbs-up at the end). The narrator carries it.
 - Short, punchy, spoken sentences (max 14 words). Concrete, true, practical.
 - Only state facts from the reference notes or general, well-known good
-  practice. Never invent prices, brands, measurements or promises.
+  practice and standard sizes. Never invent prices, brands or promises.
+  Measurements: only standard sizes and the worked example's own numbers.
 - Mention SYD once, naturally.
 - Avoid these tired phrases: ${BANNED.join(' · ')}.
 

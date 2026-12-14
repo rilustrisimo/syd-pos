@@ -16,9 +16,10 @@ import { geminiJson, GeminiError } from '@/lib/marketing/gemini'
 import { timepointsToSentences, sanitizeStoryboard, propForProduct, type Storyboard } from '@/lib/marketing/reel-styles'
 import { DIRECTOR_RULES, STORYBOARD_SYSTEM, STORYBOARD_SCHEMA, pickSignature, storyboardPrompt, type GeminiScene } from '@/lib/marketing/storyboard-prompt'
 import { STUDIO_KIT_IDS, STUDIO_KITS, studioKitsBrief } from '@/lib/marketing/studio-kits'
-import { blueprintPieces, sanitizeStudioDesign, STUDIO_BEATS_SCHEMA, STUDIO_BEATS_SYSTEM, STUDIO_DESIGN_SCHEMA, STUDIO_DESIGN_SYSTEM, studioBeatsPrompt, studioDesignPrompt, type StudioDesign } from '@/lib/marketing/studio-design'
+import { blueprintPieces, countTarget, sanitizeShowItems, sanitizeStudioDesign, STUDIO_BEATS_SCHEMA, STUDIO_BEATS_SYSTEM, STUDIO_DESIGN_SCHEMA, STUDIO_DESIGN_SYSTEM, studioBeatsPrompt, studioDesignPrompt, type StudioDesign } from '@/lib/marketing/studio-design'
 import { sanitizeShot } from '@/lib/marketing/shot-list'
 import { CAST } from '@/lib/marketing/cast'
+import { checkShowItems, type ShowWarning } from '@/lib/marketing/explain-math'
 import { CREATIVE_STYLES, isCreativeStyle } from '@/lib/marketing/creative-styles'
 import { parseNarrationLanguage } from '@/lib/marketing/narration-language'
 
@@ -72,11 +73,11 @@ export async function POST(request: Request) {
       }
       const design = sanitizeStudioDesign(rawDesign)
       if (!design) return NextResponse.json({ error: 'Design the 3D model first' }, { status: 400 })
-      const storyboard = await studioStoryboard({ sentences, language, design, productName, productImageUrl })
-      if (!storyboard) return NextResponse.json({ error: 'Gemini returned an unusable storyboard — try again' }, { status: 502 })
-      const { error } = await db.from('content_suggestions').update({ reel_storyboard: storyboard }).eq('id', suggestion_id)
+      const made = await studioStoryboard({ sentences, language, design, productName, productImageUrl })
+      if (!made) return NextResponse.json({ error: 'Gemini returned an unusable storyboard — try again' }, { status: 502 })
+      const { error } = await db.from('content_suggestions').update({ reel_storyboard: made.storyboard }).eq('id', suggestion_id)
       if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-      return NextResponse.json({ storyboard })
+      return NextResponse.json({ storyboard: made.storyboard, warnings: made.warnings })
     }
     const styleKey: unknown = suggestion.creative_style
     const style = isCreativeStyle(styleKey) ? CREATIVE_STYLES[styleKey] : null
@@ -179,17 +180,19 @@ async function studioStoryboard(opts: {
   design: StudioDesign
   productName: string | null
   productImageUrl: string | null
-}): Promise<Storyboard | null> {
+}): Promise<{ storyboard: Storyboard; warnings: ShowWarning[] } | null> {
   const nameOf = (id?: string) => CAST.find((c) => c.id === id)?.name ?? id
   const result = await geminiJson<{ scenes?: Record<string, any>[] }>({
     feature: 'generate-storyboard',
     system: STUDIO_BEATS_SYSTEM,
     prompt: studioBeatsPrompt({ lines: opts.sentences.map((s) => ({ text: s.text, ...(s.speaker ? { speaker: `${nameOf(s.speaker)} [${s.speaker}]` } : {}) })), design: opts.design, language: opts.language }),
     schema: STUDIO_BEATS_SCHEMA,
-    maxOutputTokens: 8000,
+    maxOutputTokens: 12000,
     temperature: 0.8,
   })
   const recap = opts.design.steps.length + 1
+  // Calculation explainers have no problem model: they open on the real object (step 1).
+  const firstStep = opts.design.explainer === 'calculate' || !opts.design.problem ? 1 : 0
   let prev = 0
   const n = opts.sentences.length
   const scenes = opts.sentences.map((s, i) => {
@@ -197,7 +200,7 @@ async function studioStoryboard(opts: {
     // Steps only move forward; first line = problem, last = recap.
     let step = Math.round(Number(g.step))
     if (!Number.isFinite(step)) step = prev
-    step = i === 0 ? 0 : i === n - 1 ? recap : Math.min(recap, Math.max(prev, step))
+    step = i === 0 ? (firstStep === 1 ? Math.max(1, Math.min(step || 1, recap - 1)) : 0) : i === n - 1 ? recap : Math.min(recap, Math.max(prev, step, firstStep))
     prev = step
     const caption = typeof g.caption === 'string' && g.caption.trim() && g.caption.trim() !== s.text.trim() ? g.caption.trim() : undefined
     const shown = (caption ?? s.text).toLowerCase()
@@ -213,8 +216,12 @@ async function studioStoryboard(opts: {
       start: s.start,
       headline: g.headline || (caption ?? s.text).split(/\s+/).slice(0, 4).join(' '),
       speaker: s.speaker,
-      studio: { step, key, card: g.card, focus: g.focus, size: g.size, move: g.move, effects: g.effects, cast, prop: g.prop },
+      studio: { step, key, card: g.card, focus: g.focus, size: g.size, move: g.move, effects: g.effects, cast, prop: g.prop, show: sanitizeShowItems(g.show) },
     }
   })
-  return sanitizeStoryboard({ scenes, productName: opts.productName, productImageUrl: opts.productImageUrl, studio: opts.design })
+  // Precision guard: equations recomputed in code; quantities said but not shown are reported.
+  const checked = checkShowItems(scenes.map((sc) => ({ text: sc.caption ?? sc.spoken, show: sc.studio.show })), opts.design.explainer === 'calculate' ? countTarget(opts.design) : undefined)
+  scenes.forEach((sc, i) => { sc.studio.show = checked.lines[i].show ?? [] })
+  const storyboard = sanitizeStoryboard({ scenes, productName: opts.productName, productImageUrl: opts.productImageUrl, studio: opts.design })
+  return storyboard ? { storyboard, warnings: checked.warnings } : null
 }
