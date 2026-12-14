@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { toast } from 'sonner'
 import { Plus, Loader2, PiggyBank, Wallet, Package, HandCoins, ShieldAlert } from 'lucide-react'
 import { useInvestments, useCreateInvestment } from '@/hooks/useInvestments'
+import { reinvestedInAvailable } from '@/lib/supabase/queries/investments'
 import { useAuthStore } from '@/lib/stores/auth'
 import { formatCurrency, formatNumber } from '@/lib/utils/formatting'
 import { Button } from '@/components/ui/button'
@@ -94,7 +95,10 @@ export default function InvestmentsPage() {
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
         <StatCard title="Capital In" icon={PiggyBank} value={formatCurrency(sum((f) => f.capital_in - f.withdrawals))} hint={`${active.length} active`} />
-        <StatCard title="Available to Tag" icon={Wallet} value={formatCurrency(sum((f) => f.available))} hint="Ready for new POs" />
+        <StatCard title="Available to Tag" icon={Wallet} value={formatCurrency(sum((f) => f.available))}
+          hint={sum((f) => Math.max(0, reinvestedInAvailable(f))) > 0.005
+            ? `Ready for new POs · incl. ${formatCurrency(sum((f) => Math.max(0, reinvestedInAvailable(f))))} reinvested profit`
+            : 'Ready for new POs'} />
         <StatCard title="In Stock (at cost)" icon={Package} value={formatCurrency(sum((f) => f.stock_value))} hint={`${formatNumber(sum((f) => f.units_in_stock), 2)} units`} />
         <StatCard title="Owed to Investors" icon={HandCoins} value={formatCurrency(sum((f) => f.owed_to_investor))} hint="Profit share not yet paid out" />
       </div>
@@ -141,7 +145,12 @@ export default function InvestmentsPage() {
                           <div className="text-xs text-muted-foreground">{inv.reinvest_profit ? 'Reinvest' : 'Payout'}</div>
                         </TableCell>
                         <TableCell className="text-right font-mono text-sm">{formatCurrency(f ? f.capital_in - f.withdrawals : 0)}</TableCell>
-                        <TableCell className="text-right font-mono text-sm">{formatCurrency(f?.available ?? 0)}</TableCell>
+                        <TableCell className="text-right font-mono text-sm">
+                          {formatCurrency(f?.available ?? 0)}
+                          {f && reinvestedInAvailable(f) > 0.005 && (
+                            <div className="text-xs text-muted-foreground font-sans">incl. {formatCurrency(reinvestedInAvailable(f))} reinvested profit</div>
+                          )}
+                        </TableCell>
                         <TableCell className="text-right font-mono text-sm">
                           {formatCurrency(f?.stock_value ?? 0)}
                           <div className="text-xs text-muted-foreground">{formatNumber(f?.units_in_stock ?? 0, 2)} units</div>

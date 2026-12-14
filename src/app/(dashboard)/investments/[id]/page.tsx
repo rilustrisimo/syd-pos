@@ -17,7 +17,7 @@ import {
   useInvestmentTerms,
   useChangeInvestmentTerms,
 } from '@/hooks/useInvestments'
-import { isOriginalTerm, termAt, type InvestmentShare, type InvestmentTerm, type LedgerEntryType, type PayoutFrom } from '@/lib/supabase/queries/investments'
+import { isOriginalTerm, reinvestedInAvailable, termAt, type InvestmentShare, type InvestmentTerm, type LedgerEntryType, type PayoutFrom } from '@/lib/supabase/queries/investments'
 import { Switch } from '@/components/ui/switch'
 import { useAuthStore } from '@/lib/stores/auth'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/utils/formatting'
@@ -266,9 +266,11 @@ export default function InvestmentDetailPage({ params }: { params: Promise<{ id:
       {f && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Figure label="Capital in" value={formatCurrency(f.capital_in - f.withdrawals)} hint={f.withdrawals > 0 ? `after ${formatCurrency(f.withdrawals)} withdrawn` : undefined} />
-          <Figure label="Available to tag" value={formatCurrency(f.available)} />
+          <Figure label="Available to tag" value={formatCurrency(f.available)}
+            hint={reinvestedInAvailable(f) > 0.005 ? `incl. ${formatCurrency(reinvestedInAvailable(f))} reinvested profit` : undefined} />
           <Figure label="In stock (at cost)" value={formatCurrency(f.stock_value)} hint={`${formatNumber(f.units_in_stock, 2)} units`} />
-          <Figure label="Owed to investor" value={formatCurrency(f.owed_to_investor)} hint={inv.reinvest_profit ? 'new profit is reinvested' : 'new profit is paid out'} />
+          <Figure label="Owed to investor" value={formatCurrency(f.owed_to_investor)}
+            hint={`new profit is ${inv.reinvest_profit ? 'reinvested' : 'paid out'}${lastChange ? ` since ${formatDate(lastChange.effective_from)}` : ''}`} />
           <Figure label="Units sold" value={formatNumber(f.units_sold, 2)} hint={`of ${formatNumber(f.units_tagged, 2)} tagged`} />
           <Figure label="Sales collected" value={formatCurrency(f.revenue_collected)} />
           <Figure label="Profit share earned" value={formatCurrency(f.profit_earned)} negative={f.profit_earned < 0} />
@@ -602,6 +604,12 @@ export default function InvestmentDetailPage({ params }: { params: Promise<{ id:
               <Textarea id="t-notes" rows={2} placeholder="e.g. Agreed with the investor on Dec 11" value={termsForm.notes}
                 onChange={(e) => setTermsForm({ ...termsForm, notes: e.target.value })} />
             </div>
+            {f && !termsForm.reinvest && inv.reinvest_profit && reinvestedInAvailable(f) > 0.005 && (
+              <p className="text-xs text-muted-foreground">
+                {formatCurrency(reinvestedInAvailable(f))} profit already reinvested stays in Available to tag — only profit from sales after the start date goes to Owed.
+                To give the investor some of it, record a Profit payout from &quot;Available&quot;.
+              </p>
+            )}
             {f && f.owed_to_investor > 0.005 && termsForm.reinvest && !inv.reinvest_profit && (
               <p className="text-xs text-amber-700">{formatCurrency(f.owed_to_investor)} already owed stays owed — pay it out, or it stays on record as owed.</p>
             )}

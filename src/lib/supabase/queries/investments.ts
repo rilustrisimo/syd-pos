@@ -72,6 +72,14 @@ export interface InvestmentTerm {
   created_at: string
 }
 
+/**
+ * Reinvested profit still counted in "available": profit earned − what's
+ * owed − payouts (= profit earned under reinvest terms, minus payouts taken
+ * from available). Exact from the figures, whatever the terms history.
+ */
+export const reinvestedInAvailable = (f: Pick<InvestmentFigures, 'profit_earned' | 'owed_to_investor' | 'payouts'>) =>
+  Math.round((f.profit_earned - f.owed_to_investor - f.payouts) * 100) / 100
+
 /** True for the original terms (effective from the start). */
 export const isOriginalTerm = (t: Pick<InvestmentTerm, 'effective_from'>) => !Number.isFinite(Date.parse(t.effective_from))
 
