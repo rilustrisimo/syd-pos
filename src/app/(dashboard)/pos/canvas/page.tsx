@@ -681,10 +681,13 @@ export default function CanvasPage() {
   // Called as {renderCart()} so React reconciles its output as part of the
   // parent fiber tree. This prevents Select/Popover/Input from losing state
   // or focus on every re-render (which happened when it was `<CartContent />`).
+  // Fits any screen: the item list takes the spare height (at least ~3 rows);
+  // when even that doesn't fit, the whole cart scrolls, so the totals and
+  // Save button are never cut off.
   const renderCart = () => (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full min-h-0 overflow-y-auto overflow-x-hidden">
       {/* Customer */}
-      <div className="p-3 border-b">
+      <div className="p-3 border-b shrink-0">
         <Popover open={isCustomerOpen} onOpenChange={setIsCustomerOpen}>
           <PopoverTrigger asChild>
             <Button variant="outline" className="w-full justify-start gap-2 h-9">
@@ -740,8 +743,10 @@ export default function CanvasPage() {
         </Popover>
       </div>
 
-      {/* Items */}
-      <ScrollArea className="flex-1 min-h-0">
+      {/* Items — a plain scroll box: Radix ScrollArea's inner table grows to
+          its widest row, which pushed totals and buttons out of view. Each
+          row wraps instead, so names, prices and totals always show in full. */}
+      <div className="flex-1 min-h-[9rem] overflow-y-auto overflow-x-hidden">
         {items.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
             <ClipboardList className="h-10 w-10 mb-2 opacity-30" />
@@ -751,11 +756,11 @@ export default function CanvasPage() {
         ) : (
           <div className="divide-y">
             {items.map((item) => (
-              <div key={item.id} className="p-3">
-                <div className="flex items-start justify-between gap-2">
+              <div key={item.id} className="p-3 space-y-1.5">
+                <div className="flex items-start gap-2">
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium leading-tight truncate">{item.product_name}</p>
-                    <p className="text-xs text-muted-foreground truncate">
+                    <p className="text-sm font-medium leading-snug break-words">{item.product_name}</p>
+                    <p className="text-xs text-muted-foreground break-words">
                       {formatCurrency(item.unit_price)} / {item.uom_name}
                     </p>
                     {item.discount_amount > 0 && (
@@ -764,13 +769,25 @@ export default function CanvasPage() {
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6 shrink-0 text-destructive"
+                    onClick={() => removeItem(item.id)}
+                    aria-label={`Remove ${item.product_name}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </Button>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <div className="flex items-center gap-1">
                     <Button
                       variant="outline"
                       size="icon"
-                      className="h-6 w-6 shrink-0"
+                      className="h-7 w-7 shrink-0"
                       onClick={() => updateItemQuantity(item.id, item.quantity - 1)}
                       disabled={item.quantity <= 0.01}
+                      aria-label="Less"
                     >
                       <Minus className="h-3 w-3" />
                     </Button>
@@ -780,30 +797,21 @@ export default function CanvasPage() {
                       onChange={(e) =>
                         updateItemQuantity(item.id, parseFloat(e.target.value) || 0.01)
                       }
-                      className="w-16 h-6 text-center text-sm p-1 shrink-0"
+                      className="w-20 h-7 text-center text-sm p-1"
                       min="0.01"
                       step="any"
                     />
                     <Button
                       variant="outline"
                       size="icon"
-                      className="h-6 w-6 shrink-0"
+                      className="h-7 w-7 shrink-0"
                       onClick={() => updateItemQuantity(item.id, item.quantity + 1)}
+                      aria-label="More"
                     >
                       <Plus className="h-3 w-3" />
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-6 shrink-0 text-destructive"
-                      onClick={() => removeItem(item.id)}
-                    >
-                      <X className="h-3 w-3" />
-                    </Button>
                   </div>
-                </div>
-                <div className="flex justify-end mt-1">
-                  <span className="text-sm font-medium">
+                  <span className="text-sm font-semibold whitespace-nowrap ml-auto">
                     {formatCurrency(item.quantity * item.unit_price - item.discount_amount)}
                   </span>
                 </div>
@@ -811,11 +819,11 @@ export default function CanvasPage() {
             ))}
           </div>
         )}
-      </ScrollArea>
+      </div>
 
       {/* Discount + Fees */}
       {items.length > 0 && (
-        <div className="p-3 border-t space-y-2">
+        <div className="p-3 border-t space-y-2 shrink-0">
           <div className="flex items-center gap-2">
             <Tag className="h-4 w-4 text-muted-foreground" />
             <Select value={discountType} onValueChange={handleDiscountTypeChange as any}>
@@ -888,7 +896,7 @@ export default function CanvasPage() {
 
       {/* Totals */}
       {items.length > 0 && (
-        <div className="p-3 border-t space-y-1 bg-slate-50">
+        <div className="p-3 border-t space-y-1 bg-slate-50 shrink-0">
           <div className="flex justify-between text-sm">
             <span className="text-muted-foreground">Subtotal</span>
             <span>{formatCurrency(subtotal)}</span>
@@ -912,15 +920,15 @@ export default function CanvasPage() {
             </div>
           )}
           <Separator />
-          <div className="flex justify-between font-bold text-base">
+          <div className="flex justify-between gap-2 font-bold text-base">
             <span>Total</span>
-            <span className="text-blue-600">{formatCurrency(total)}</span>
+            <span className="text-blue-600 whitespace-nowrap">{formatCurrency(total)}</span>
           </div>
         </div>
       )}
 
       {/* Actions */}
-      <div className="p-3 border-t flex gap-2">
+      <div className="p-3 border-t flex gap-2 shrink-0">
         <Button
           variant="outline"
           size="sm"
