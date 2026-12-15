@@ -73,7 +73,7 @@ export interface ShowItem {
   percent?: number
   axis?: 'x' | 'y' | 'z'
 }
-export const EXPLAINERS = ['build', 'calculate', 'compare'] as const
+export const EXPLAINERS = ['build', 'calculate', 'compare', 'guide'] as const
 export type Explainer = (typeof EXPLAINERS)[number]
 export const STUDIO_SIZES = ['wide', 'medium', 'close'] as const
 export const STUDIO_MOVES = ['static', 'orbit_left', 'orbit_right', 'push_in', 'pull_out', 'crane_up', 'crane_down', 'top_down'] as const
@@ -97,11 +97,14 @@ export interface BlueprintPart {
   step: number
   enter: Of<typeof ENTERS>
   state?: Of<typeof STATES>
+  /** A label pinned above the part once it's built ("10 mm"), with an optional second line ("Stirrups · Slabs"). */
+  tag?: string
+  tagNote?: string
 }
 export interface Blueprint { label: string; parts: BlueprintPart[] }
 export interface StudioDesign {
   title: string
-  /** build: the model is built step by step; calculate: a quantity is worked out on the real object; compare: two versions side by side. */
+  /** build: the model is built step by step; calculate: a quantity is worked out on the real object; compare: two versions side by side; guide: one station per size/type showing where it's used. */
   explainer?: Explainer
   unit: 'LAYER' | 'STEP'
   steps: string[]
@@ -159,6 +162,13 @@ function cleanBlueprint(raw: unknown, steps: number, problem: boolean): Blueprin
     }
     if (Array.isArray(p.rot)) part.rot = v3(p.rot, -360, 360, 0)
     if (Array.isArray(p.from) && Array.isArray(p.to)) { part.from = v3(p.from, -6, 6, 0); part.to = v3(p.to, -6, 6, 0) }
+    // A bar/bead without end points stands upright at "at" (size[1] = length), never a zero-size box.
+    else if (shape === 'bar' || shape === 'bead') {
+      const len = part.size[1] > 0.05 ? part.size[1] : 1
+      part.from = [part.at[0], part.at[1] - len / 2, part.at[2]]; part.to = [part.at[0], part.at[1] + len / 2, part.at[2]]
+    }
+    if (str(p.tag, 16)) part.tag = str(p.tag, 16)
+    if (str(p.tagNote, 34)) part.tagNote = str(p.tagNote, 34)
     if (typeof p.color === 'string' && /^#[0-9a-f]{6}$/i.test(p.color)) part.color = p.color
     if (repeat) part.repeat = repeat
     if (repeat2) part.repeat2 = repeat2
@@ -270,6 +280,8 @@ const PART_SCHEMA = {
     step: { type: 'INTEGER' },
     enter: { type: 'STRING', enum: [...ENTERS] },
     state: { type: 'STRING', enum: [...STATES] },
+    tag: { type: 'STRING', description: 'Optional label pinned above the part (guide stations: the size, e.g. "10 mm")' },
+    tagNote: { type: 'STRING', description: 'Optional second tag line: its uses in 2-3 words' },
   },
   required: ['name', 'shape', 'size', 'at', 'material', 'step', 'enter'],
 }
@@ -344,6 +356,14 @@ FIRST decide the explainer type:
   exact (1 m² = 12.5 blocks). problem: no parts. Props: the single piece
   (one CHB, one bag…) for its close-up.
 - "compare": good vs bad side by side (problem = the bad version).
+- "guide": the script compares SIZES or TYPES of one product and when to
+  use each (10 vs 12 vs 16 mm rebar, 4" vs 6" CHB, gauge 26 vs 24 sheets).
+  One step per option, each its own station side by side along x (about
+  1.5 m apart): the option shown WHERE it's used (e.g. 10 mm as stirrups
+  around a tie beam cage, 16 mm as the main bars of a heavy column), at real
+  size. Give each station's main part tag = the option ("10 mm") and
+  tagNote = its uses in 2–3 words. problem = a display of all options
+  side by side, each tagged (no defects).
 
 Coordinates: metres, y is up, the floor is y = 0, the model is centred on
 x = 0, z = 0 and fits in about 3 m × 3 m × 3 m; the front faces +z (the
@@ -430,6 +450,8 @@ EVERY spoken line decide:
 - card (on about 2 of every 3 lines, never identical): label in CAPS (1–3
   words), value (1–4 words), short true note or empty; tone warn on the
   problem (with meter 85–95), ok on the recap (meter 5–10), neutral otherwise.
+  Never repeat the step number ("STEP 2" — the step counter shows it). On
+  the last line the card invites a call or text, never "get a quote".
 - caption: the line as subtitles show it — the same words, but spelled
   correctly for reading. The narration may be spelled phonetically for the
   voice (e.g. "dyi-ay sheet" → "G.I. sheet", "pi-bi-si" → "PVC"); fix only
@@ -507,7 +529,9 @@ export function studioBeatsPrompt(opts: { lines: { text: string; speaker?: strin
   return [
     'CAST (ids):', castBrief(), '',
     `MODEL: ${d.model.label}. ${d.steps.length} steps (${d.unit}S): ${d.steps.map((s, i) => `${i + 1} = ${s}`).join(', ')}. Recap step = ${d.steps.length + 1}.`,
-    d.explainer === 'calculate' ? 'EXPLAINER: calculate — the whole object is built on the first lines; the steps are calculation steps. Show every measurement, count and result with show items.' : `EXPLAINER: ${d.explainer ?? 'build'}.`,
+    d.explainer === 'calculate' ? 'EXPLAINER: calculate — the whole object is built on the first lines; the steps are calculation steps. Show every measurement, count and result with show items.'
+      : d.explainer === 'guide' ? 'EXPLAINER: guide — each step is one option\'s station; lines about an option focus "step". Each station already shows its size and uses as a tag, so cards there add a different, true tip (or none) — never repeat the size or the step number. Lines before step 1 show the display of all options (step 0).'
+      : `EXPLAINER: ${d.explainer ?? 'build'}.`,
     (() => { const b = blueprintBounds(d.model); return `MODEL BOUNDS (metres): x ${b.min[0]}…${b.max[0]}, y ${b.min[1]}…${b.max[1]}, z ${b.min[2]}…${b.max[2]} (front face z ${b.max[2]}). PARTS: ${[...new Set(d.model.parts.map((p) => p.name))].join(', ')}.` })(),
     d.problem ? `PROBLEM model (step 0): ${d.problem.label}.` : 'No separate problem model (step 0 shows the empty studio with the first part).',
     d.props.length ? `PROPS: ${d.props.map((p) => `prop:${p.id} (${p.label})`).join(', ')}.` : 'No props.',

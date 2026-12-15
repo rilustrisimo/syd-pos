@@ -40,7 +40,7 @@ export function wordsToNumber(phrase: string): number | null {
   return total + cur + (half ? 0.5 : 0)
 }
 
-const UNIT = /^(m|m²|m2|sqm|square|metro|meter|meters|metros|cm|sentimetro|centimeters?|mm|ft|feet|inches|inch|pulgada|pcs|piraso|pieces?|bloke|blocks?|chb|%|porsyento|percent|bags?|sako|kilos?|kg|liters?|litro|gallons?|galon|sheets?)$/i
+const UNIT = /^(m|m²|m2|sqm|square|metro|meter|meters|metros|cm|sentimetro|centimeters?|mm|millimeters?|millimetre|milimetro|ft|feet|inches|inch|pulgada|pcs|piraso|pieces?|bloke|blocks?|chb|%|porsyento|percent|bags?|sako|kilos?|kg|liters?|litro|gallons?|galon|sheets?)$/i
 
 export interface Quantity { value: number; unit: string }
 
@@ -56,7 +56,12 @@ export function quantitiesWithUnits(text: string): Quantity[] {
     const at = t.indexOf(words[i], pos); pos = at + words[i].length
     const unit = words[i].replace(/[^\p{L}%²]/gu, '')
     if (!UNIT.test(unit) || /\d/.test(words[i - 1] ?? '')) continue
-    for (let k = Math.max(0, i - 5); k < i; k++) { const v = wordsToNumber(words.slice(k, i).join(' ')); if (v != null) { out.push({ value: v, unit, at }); break } }
+    // The longest run of number words right before the unit ("at sixteen millimeter" → 16, not an earlier number).
+    const numWord = (w: string) => wordsToNumber(w) != null || /^(at|and|y|na|napu|napung|pu|pung)$/i.test(w.replace(/[^\p{L}]/gu, ''))
+    let k = i
+    while (k > Math.max(0, i - 5) && numWord(words[k - 1]) && !/[,.;:!?]$/.test(k - 1 < i - 1 ? words[k - 1] : '')) k--
+    while (k < i && wordsToNumber(words[k]) == null) k++
+    if (k < i) { const v = wordsToNumber(words.slice(k, i).join(' ')); if (v != null) out.push({ value: v, unit, at }) }
   }
   const seen = new Set<number>()
   return out.sort((a, b) => a.at - b.at).filter((q) => (seen.has(q.value) ? false : (seen.add(q.value), true))).map(({ value, unit }) => ({ value, unit }))
@@ -65,7 +70,7 @@ export function quantitiesWithUnits(text: string): Quantity[] {
 /** Quantities in a line: numbers (digits or words) right before a unit. */
 export const quantitiesIn = (text: string): number[] => quantitiesWithUnits(text).map((q) => q.value)
 
-const LENGTH_UNIT: Record<string, string> = { m: 'm', metro: 'm', meter: 'm', meters: 'm', metros: 'm', cm: 'cm', sentimetro: 'cm', centimeter: 'cm', centimeters: 'cm', mm: 'mm', ft: 'ft', feet: 'ft', inch: 'in', inches: 'in', pulgada: 'in' }
+const LENGTH_UNIT: Record<string, string> = { m: 'm', metro: 'm', meter: 'm', meters: 'm', metros: 'm', cm: 'cm', sentimetro: 'cm', centimeter: 'cm', centimeters: 'cm', mm: 'mm', millimeter: 'mm', millimeters: 'mm', millimetre: 'mm', milimetro: 'mm', ft: 'ft', feet: 'ft', inch: 'in', inches: 'in', pulgada: 'in' }
 
 const numIn = (s: string) => { const m = s.replace(/,/g, '').match(/-?\d+(?:\.\d+)?/); return m ? Number(m[0]) : null }
 

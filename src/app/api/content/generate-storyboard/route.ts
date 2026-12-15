@@ -20,7 +20,7 @@ import { blueprintPieces, countTarget, sanitizeShowItems, sanitizeStudioDesign, 
 import { sanitizeShot } from '@/lib/marketing/shot-list'
 import { CAST } from '@/lib/marketing/cast'
 import { checkShowItems, type ShowWarning } from '@/lib/marketing/explain-math'
-import { scriptSteps, withExactModel } from '@/lib/marketing/studio-exact'
+import { directGuide, scriptSteps, withExactModel } from '@/lib/marketing/studio-exact'
 import { CREATIVE_STYLES, isCreativeStyle } from '@/lib/marketing/creative-styles'
 import { parseNarrationLanguage } from '@/lib/marketing/narration-language'
 
@@ -229,9 +229,14 @@ async function studioStoryboard(opts: {
       studio: { step, key, card: g.card, focus: g.focus, size: g.size, move: g.move, effects: g.effects, cast, prop: g.prop, show: sanitizeShowItems(g.show), ...(order?.noPill[i] ? { noPill: true } : {}) },
     }
   })
+  // Size guides: each step line frames its station, with the host pointing at it.
+  directGuide(scenes, opts.design)
   // Precision guard: equations recomputed in code; quantities said but not shown are reported.
   const checked = checkShowItems(scenes.map((sc) => ({ text: sc.caption ?? sc.spoken, show: sc.studio.show })), opts.design.explainer === 'calculate' ? countTarget(opts.design) : undefined)
   scenes.forEach((sc, i) => { sc.studio.show = checked.lines[i].show ?? [] })
   const storyboard = sanitizeStoryboard({ scenes, productName: opts.productName, productImageUrl: opts.productImageUrl, studio: opts.design })
-  return storyboard ? { storyboard, warnings: checked.warnings } : null
+  // Sizes pinned on the model as tags ("10 mm" over its station) are on screen too.
+  const tagged = new Set([...opts.design.model.parts, ...(opts.design.problem?.parts ?? [])].map((p) => p.tag?.match(/\d+(\.\d+)?/)?.[0]).filter(Boolean))
+  const warnings = checked.warnings.filter((w) => !tagged.has(/“([\d.]+)”/.exec(w.message)?.[1]))
+  return storyboard ? { storyboard, warnings } : null
 }

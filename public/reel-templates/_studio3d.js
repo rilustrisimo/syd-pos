@@ -153,6 +153,26 @@ function studio3dStart() {
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize())
     return m
   }
+  /** A deformed (ribbed) rebar between two points: transverse ribs every ~0.7 d, so the ridges read in close-ups. */
+  const ribGeo = {}
+  function ribbedBar(a, b, r, mat) {
+    const A = V(a), B = V(b), L = A.distanceTo(B)
+    const key = r.toFixed(4) + ':' + L.toFixed(3)
+    let geo = ribGeo[key]
+    if (!geo) {
+      const pitch = Math.max(0.004, r * 1.4), n = Math.max(1, Math.round(L / pitch)), pts = [new THREE.Vector2(0, -L / 2)]
+      for (let i = 0; i < n; i++) {
+        const y = -L / 2 + (i / n) * L
+        pts.push(new THREE.Vector2(r * 0.94, y), new THREE.Vector2(r * 1.2, y + (L / n) * 0.18), new THREE.Vector2(r * 0.94, y + (L / n) * 0.42))
+      }
+      pts.push(new THREE.Vector2(r * 0.94, L / 2), new THREE.Vector2(0, L / 2))
+      geo = ribGeo[key] = new THREE.LatheGeometry(pts, 8)
+    }
+    const m = mesh(geo, mat)
+    m.position.copy(A).add(B).multiplyScalar(0.5)
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize())
+    return m
+  }
   /** A zigzag crack (thin dark bars) from a to b; `fixed` is the axis that stays flat (the surface). */
   function crack(a, b, n, jitter, fixed, seed) {
     const pts = []
@@ -523,6 +543,7 @@ function studio3dStart() {
       if (linear) {
         const m = p.shape === 'bead'
           ? Object.assign(mesh(new THREE.TubeGeometry(new THREE.LineCurve3(V(p.from), V(p.to)), 30, Math.max(p.size[0], 0.006) / 2, 10), mat), { userData: { draw: true } })
+          : p.material === 'rebar' && p.size[0] >= 0.008 ? ribbedBar(p.from, p.to, p.size[0] / 2, mat)
           : bar(p.from, p.to, Math.max(p.size[0], 0.006) / 2, mat, 14)
         const o = new THREE.Group(); o.add(m)
         o.userData.dir = V(p.to).sub(V(p.from)).normalize(); o.userData.len = V(p.to).distanceTo(V(p.from)); o.userData.origin = V(p.from)
@@ -541,7 +562,7 @@ function studio3dStart() {
       const o = one(); o.position.x += s1[0] * i + s2[0] * j; o.position.y += s1[1] * i + s2[1] * j; o.position.z += s1[2] * i + s2[2] * j
       g.add(o)
     }
-    g.userData = { enter: p.enter, state: p.state, shape: p.shape, name: p.name, instances: true }
+    g.userData = { enter: p.enter, state: p.state, shape: p.shape, name: p.name, instances: true, tag: p.tag, tagNote: p.tagNote }
     return g
   }
   /** Problem marks on a built part: cracks, drips, flakes, wobble (in the problem root's local space). */
@@ -582,7 +603,8 @@ function studio3dStart() {
     // Fit the model in the studio: about 3 m at most, centred, standing on the floor.
     root.updateMatrixWorld(true)
     const bb = new THREE.Box3().setFromObject(root), sz = bb.getSize(new THREE.Vector3()), maxDim = Math.max(sz.x, sz.y, sz.z, 0.01)
-    const sc = maxDim > 3.4 ? 3.0 / maxDim : maxDim < 1.0 ? 1.6 / maxDim : 1
+    // Guides stay at real size (stations are filmed one by one, next to real-size people).
+    const sc = D.explainer === 'guide' ? 1 : maxDim > 3.4 ? 3.0 / maxDim : maxDim < 1.0 ? 1.6 / maxDim : 1
     const place = (g) => { g.scale.setScalar(sc); g.position.set(-((bb.min.x + bb.max.x) / 2) * sc, bb.min.y < 0 ? -bb.min.y * sc : 0, -((bb.min.z + bb.max.z) / 2) * sc) }
     place(root); root.updateMatrixWorld(true)
     // Problem version (same footprint), or an aged copy of the model when none was designed.
@@ -595,7 +617,7 @@ function studio3dStart() {
     place(prob)
     // World-space data per step: coat sweeps, anchors, explode offsets.
     const world = new THREE.Box3().setFromObject(root), wsz = world.getSize(new THREE.Vector3()), wc = world.getCenter(new THREE.Vector3())
-    const R = clamp(Math.max(wsz.x, wsz.z, wsz.y * 0.9) / 2, 0.6, 2.2)
+    const R = clamp(Math.max(wsz.x, wsz.z, wsz.y * 0.9) / 2, 0.6, D.explainer === 'guide' ? 3.4 : 2.2)
     const tall = wsz.y > Math.max(wsz.x, wsz.z) * 0.9, thin = Math.min(wsz.x, wsz.z) < Math.max(wsz.x, wsz.z) * 0.35
     parts.forEach((g, s) => {
       const gb = new THREE.Box3().setFromObject(g)
@@ -611,12 +633,15 @@ function studio3dStart() {
       // Anchor (in root-local space): the front top of the step's parts.
       const a = root.worldToLocal(new THREE.Vector3(gc.x, lerp(gc.y, gb.max.y, 0.6), gb.max.z))
       g.userData.anchor = [a.x, a.y, a.z]
-      const e = (s * R * 0.3) / sc
+      const e = D.explainer === 'guide' ? 0 : (s * R * 0.3) / sc
       g.userData.explode = D.explode === 'out' ? [0, 0, e] : [0, e, 0]
+      // Guides: each step is its own station — the camera and cast go to it.
+      g.userData.box = gb.clone()
     })
+    const probBox = new THREE.Box3().setFromObject(prob)
     return {
       root, parts, center: [wc.x, wc.y, wc.z], r: R, elev: tall || thin ? 0.2 : 0.5, yaw0: thin ? 0.22 : tall ? 0.35 : 0.55, span: thin ? 0.45 : tall ? 0.6 : 1.0, yawMax: thin ? 0.75 : 0,
-      scale: sc, unit: D.unit, labels: D.steps,
+      scale: sc, unit: D.unit, labels: D.steps, guide: D.explainer === 'guide', probBox: probBox.isEmpty() ? null : probBox,
       problem: { root: prob, update(t) { updateDefects(defects, t) } },
     }
   }
@@ -790,9 +815,22 @@ function studio3dStart() {
   // ── Cast on stage ──────────────────────────────────────────────────────
   const figures = {}
   beats.forEach((b) => b.cast.forEach((c) => { if (!figures[c.cast] && LOOK[c.cast]) { figures[c.cast] = figure(c.cast); figures[c.cast].visible = false; scene.add(figures[c.cast]) } }))
+  /** Guides: the box of what a line is about — its station, or the display before step 1. */
+  function stationBox(b) {
+    if (!kit.guide) return null
+    if (b.step >= 1 && b.step <= N) return kit.parts[b.step - 1].userData.box
+    if (b.step === 0 && kit.probBox) return kit.probBox
+    return null
+  }
   function spotFor(b, c) {
     const same = b.cast.filter((x) => x.side === c.side), k = same.indexOf(c)
     const sgn = c.side === 'right' ? 1 : -1
+    const sb = stationBox(b)
+    if (sb) {
+      // Beside the station, a little in front of it (guides have stations on both sides).
+      const cx = (sb.min.x + sb.max.x) / 2, hw = (sb.max.x - sb.min.x) / 2
+      return new THREE.Vector3(cx + sgn * (hw + 0.5 + k * 0.7), 0, (sb.min.z + sb.max.z) / 2 + 0.15)
+    }
     let x = sgn * (R * 0.95 + 0.6 + k * 0.75), z = R * (c.side === 'right' ? 0.35 : 0.55)
     if (c.side === 'right' && b.prop && props[b.prop]) x += 0.95
     return new THREE.Vector3(x, 0, z)
@@ -821,6 +859,8 @@ function studio3dStart() {
   // Frame the model in the lower-middle, below the captions.
   camera.setViewOffset(W, H, 0, -170, W, H)
   const HTAN = Math.tan(THREE.MathUtils.degToRad(34) / 2) * (W / H)
+  // A second camera to look ahead (where a card's part will be on screen mid-line).
+  const sideCam = camera.clone()
   const composer = new THREE.EffectComposer(renderer)
   composer.setPixelRatio(1); composer.setSize(W, H)
   composer.addPass(new THREE.RenderPass(scene, camera))
@@ -856,6 +896,22 @@ function studio3dStart() {
       return { target: p.clone().setY(1.25).lerp(CENTER, 0.3), r: 1.0, kind: 'cast' }
     }
     if (b.prop && props[b.prop]) return { target: pedTop.clone(), r: 0.6, kind: 'prop' }
+    const sb = f !== 'model' || b.step === 0 ? stationBox(b) : null
+    if (sb) {
+      // Guides: frame the station (or the display) and whoever is beside it.
+      const c = sb.getCenter(new THREE.Vector3()), sz = sb.getSize(new THREE.Vector3())
+      let lo = sb.min.x, hi = sb.max.x
+      b.cast.forEach((cm) => { const x = spotFor(b, cm).x; lo = Math.min(lo, x - 0.35); hi = Math.max(hi, x + 0.35) })
+      // A close-up of the display (before step 1) looks at the bars themselves: the ribs read.
+      if (b.step === 0 && b.size === 'close') {
+        // The thickest bar on the display (deepest ribs), else the middle.
+        const big = tags.filter((tg) => tg.step === 0).sort((x, y) => Number(y.digits) - Number(x.digits))[0]
+        const at = big ? new THREE.Box3().setFromObject(big.obj).getCenter(new THREE.Vector3()) : c
+        return { target: new THREE.Vector3(at.x, sb.min.y + sz.y * 0.62, sb.max.z), r: 0.32, kind: 'station' }
+      }
+      const r = Math.max((hi - lo) / 2, sz.y * 0.42, 0.45)
+      return { target: new THREE.Vector3((lo + hi) / 2, Math.min(c.y, 0.9), c.z), r, kind: 'station' }
+    }
     const partView = b.step >= 1 && b.step <= N
     const target = CENTER.clone()
     if (partView && f !== 'model') target.lerp(anchorHome(kit.parts[b.step - 1]), 0.5)
@@ -874,10 +930,11 @@ function studio3dStart() {
     // Portrait frames are narrow: fit the subject's width with the horizontal field of view.
     const fit = fo.r / HTAN
     let dist = fo.kind === 'show' ? clamp((fo.r / HTAN) * ({ wide: 1.08, medium: 0.95, close: 0.8 }[size]), 1.5, 18)
+      : fo.kind === 'station' ? clamp((fo.r / HTAN) * ({ wide: 1.15, medium: 1.0, close: 0.82 }[size]), 1.6, 14)
       : fo.kind === 'cast' ? { wide: 7.5, medium: 4.6, close: 3.0 }[size]
       : fo.kind === 'prop' ? { wide: 5.6, medium: 3.8, close: 2.7 }[size]
       : fit * ({ wide: b.step === RECAP ? 1.15 : 1.05, medium: 0.95, close: 0.72 }[size])
-    if (fo.kind !== 'cast' && fo.kind !== 'prop' && fo.kind !== 'show') dist = Math.max(dist, 2.2)
+    if (fo.kind !== 'cast' && fo.kind !== 'prop' && fo.kind !== 'show' && fo.kind !== 'station') dist = Math.max(dist, 2.2)
     let yaw = kit.yaw0 + YAW[i % YAW.length] * kit.span, el = clamp(kit.elev + ELV[i % ELV.length], 0.04, 1.2)
     switch (b.move) {
       case 'orbit_left': yaw += 0.45 * kit.span * p; break
@@ -942,12 +999,41 @@ function studio3dStart() {
   const speakerTag = el('div', 'speaker'); ui.appendChild(speakerTag)
   const pill = el('div', 'pill', `${UNIT} <b>1</b> / ${N} <div class="bars">${'<span></span>'.repeat(N)}</div>`); ui.appendChild(pill)
   const pillNum = pill.querySelector('b'), pillBars = [...pill.querySelectorAll('.bars span')]
-  const cards = beats.map((b) => {
-    if (!b.card || !b.card.value) return null
-    const c = b.card, tone = c.tone === 'warn' ? 'red' : c.tone === 'ok' ? 'green' : ''
-    const e = el('div', 'card ' + tone, `<div class="k">${esc(c.label)}</div><div class="v">${esc(c.value)}</div>${c.note ? `<div class="s">${esc(c.note)}</div>` : ''}${c.meter ? `<div class="bar"><i style="width:${clamp(c.meter / 100) * 100}%"></i></div>` : ''}`)
+  // Part tags pinned above what they label ("10 mm" over its station), from when it's built.
+  const tags = []
+  const addTags = (rootObj, stepOf) => rootObj.children.forEach((g, s) => {
+    const list = g.userData && g.userData.tag ? [g] : g.children.filter((c) => c.userData && c.userData.tag)
+    list.forEach((o) => {
+      const u = o.userData, e = el('div', 'ptag', `${esc(u.tag)}${u.tagNote ? `<div class="n">${esc(u.tagNote)}</div>` : ''}`)
+      e.style.opacity = '0'; ui.appendChild(e); tags.push({ obj: o, e, step: stepOf(s), digits: (String(u.tag).match(/\d+(\.\d+)?/) || [''])[0] })
+    })
+  })
+  addTags(kit.root, (s) => s + 1)
+  if (kit.problem && kit.problem.root) addTags(kit.problem.root, () => 0)
+  const tagBox = new THREE.Box3(), tagTop = new THREE.Vector3()
+
+  // Spec cards. A card that only repeats what's already on screen is dropped (the step
+  // number — the pill shows it; a size the station's tag shows); the same card on
+  // consecutive lines is ONE card that stays up (no fade out and back in).
+  const stepWord = /^(step|layer|hakbang|patong|baitang)\s*(\d+|one|two|three|four|five|six|isa|dalawa|tatlo|apat|lima|anim)$/i
+  const cardKey = (c) => (c ? `${c.label}|${c.value}`.toLowerCase().replace(/\s+/g, ' ') : '')
+  const runs = [], cards = beats.map((b, i) => {
+    let c = b.card
+    if (!c || !c.value) return null
+    if (stepWord.test(String(c.label || '').trim())) c = Object.assign({}, c, { label: '' })
+    if (kit.guide) {
+      // Tags on screen on this line: the display's (before step 1) or the stations built so far.
+      const onScreen = tags.filter((tg) => (b.step === 0 ? tg.step === 0 : tg.step >= 1 && tg.step <= b.step))
+      if (onScreen.some((tg) => tg.digits && new RegExp(`(^|\\D)${tg.digits}(\\D|$)`).test(`${c.label} ${c.value} ${c.note || ''}`))) return null
+    }
+    const prev = runs[runs.length - 1]
+    if (prev && prev.last === i - 1 && prev.key === cardKey(c)) { prev.last = i; prev.end = b.end; return prev }
+    const tone = c.tone === 'warn' ? 'red' : c.tone === 'ok' ? 'green' : ''
+    const e = el('div', 'card ' + tone, `${c.label ? `<div class="k">${esc(c.label)}</div>` : ''}<div class="v">${esc(c.value)}</div>${c.note ? `<div class="s">${esc(c.note)}</div>` : ''}${c.meter ? `<div class="bar"><i style="width:${clamp(c.meter / 100) * 100}%"></i></div>` : ''}`)
     e.style.opacity = '0'; ui.appendChild(e)
-    return e
+    const run = { e, first: i, last: i, start: b.start, end: b.end, key: cardKey(c), side: null }
+    runs.push(run)
+    return run
   })
   const lead = { line: el('div', 'leader'), dot: el('div', 'dot') }; ui.appendChild(lead.line); ui.appendChild(lead.dot)
   const phone = data.cta && data.cta.phone
@@ -1337,25 +1423,46 @@ function studio3dStart() {
     // Measuring / counting / equations for this line.
     explainAt(t, bi)
 
-    // Spec card (one per line), with a leader line to its part or product.
+    // Part tags: on once their part is built (the display's until the build starts).
+    tags.forEach((tg) => {
+      const k = tg.step === 0 ? win(t, 0.35, 0.85) * (1 - win(t, firstBuild - 0.25, firstBuild + 0.15)) : win(t, partAt[tg.step] + 0.7, partAt[tg.step] + 1.2)
+      if (k <= 0 || !tg.obj.visible) { tg.e.style.opacity = '0'; return }
+      tagBox.setFromObject(tg.obj); tagBox.getCenter(tagTop); tagTop.y = tagBox.max.y
+      const q = tagTop.project(camera)
+      if (q.z > 1 || Math.abs(q.x) > 0.8 || q.y > 1.05 || q.y < -1.05) { tg.e.style.opacity = '0'; return }
+      tg.e.style.opacity = String(easeOut(k))
+      // Never up in the caption / step counter area.
+      // (the tag sits above its point: keep its top below the cards' band, y 600–760)
+      tg.e.style.left = ((q.x + 1) / 2 * W) + 'px'; tg.e.style.top = Math.max(776 + tg.e.offsetHeight, (1 - q.y) / 2 * H) + 'px'
+      tg.e.style.transform = `translate(-50%, calc(-100% - 16px)) scale(${0.85 + 0.15 * easeOut(k)})`
+    })
+
+    // Spec card (one per run of lines), with a leader line to its part or product.
     // Lines with an equation or counter panel show that instead.
     let led = false
-    cards.forEach((c, i) => {
-      if (!c) return
-      const b = beats[i]
-      if (i !== bi || b.hasPanel) { c.style.opacity = '0'; return }
-      const p = win(t, b.start + 0.3, b.start + 0.75) * (1 - win(t, b.end - 0.3, b.end))
-      const partView = b.step >= 1 && b.step <= N
-      const anchor = b.prop && props[b.prop] ? pedTop.clone() : partView ? anchorNow(kit.parts[b.step - 1]) : null
-      let x = W - 70 - c.offsetWidth, y = 600
-      if (anchor) {
-        const sp = anchor.clone().project(camera), ax = (sp.x + 1) / 2 * W
-        x = ax > W / 2 ? 70 : W - 70 - c.offsetWidth
-        y = i % 2 ? 1420 : 600
+    const run = cards[bi]
+    runs.forEach((r) => { if (r !== run) r.e.style.opacity = '0' })
+    if (run && beat.hasPanel) run.e.style.opacity = '0'
+    else if (run) {
+      const b = beats[run.first]
+      const p = win(t, run.start + 0.3, run.start + 0.75) * (1 - win(t, run.end - 0.3, run.end))
+      const anchorOf = (bb, now) => {
+        const pv = bb.step >= 1 && bb.step <= N
+        return bb.prop && props[bb.prop] ? pedTop.clone() : pv ? (now ? anchorNow(kit.parts[bb.step - 1]) : anchorHome(kit.parts[bb.step - 1])) : null
       }
-      if (b.step === RECAP && i === beats.length - 1) y = 600
-      led = showCard(c, p, x, y, anchor) || led
-    })
+      const anchor = anchorOf(beat, true)
+      // Which side: decided once per card from where its part sits mid-line (no jumping as the camera moves).
+      if (run.side == null) {
+        const a0 = anchorOf(b, false)
+        if (a0) {
+          const c = camFor(run.first, (b.end - b.start) / 2)
+          sideCam.position.copy(c.pos); sideCam.lookAt(c.target); sideCam.updateMatrixWorld(true)
+          run.side = a0.project(sideCam).x > 0 ? 'left' : 'right'
+        } else run.side = 'right'
+      }
+      const x = run.side === 'left' ? 70 : W - 70 - run.e.offsetWidth
+      led = showCard(run.e, p, x, 600, anchor) || led
+    }
     if (!led) { lead.line.style.opacity = '0'; lead.dot.style.opacity = '0' }
     const last = beats[beats.length - 1]
     cta.style.opacity = String(beat === last && last.step === RECAP ? easeOut(win(t, last.start + 0.5, last.start + 1.1)) : 0)
