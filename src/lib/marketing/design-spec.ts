@@ -98,7 +98,7 @@ export async function generateDesignSpec(db: any, input: { idea_id?: string | nu
 
   ctx.pattern = isLayoutPattern(input.pattern)
     ? input.pattern
-    : pickLayoutPattern(ctx.format, ctx.creative_style, layoutPatternOf(ctx.previous_prompt))
+    : pickLayoutPattern(ctx.format, ctx.creative_style, layoutPatternOf(ctx.previous_prompt), [ctx.title, ctx.description, ctx.angle])
 
   const spec = await geminiJson<CanvaSpec>({
     feature: 'canva-prompt',

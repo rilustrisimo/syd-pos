@@ -82,6 +82,14 @@ export type LayoutPattern =
   | 'blueprint'
   | 'checklist_card'
   | 'connected_swipe'
+  | 'notice_board'
+  | 'calendar_dates'
+  | 'hazard_notice'
+  | 'ticket_stub'
+  | 'greeting_card'
+
+/** What an announcement post is about: store schedule (closures, hours), a greeting, or other news. */
+export type AnnouncementKind = 'schedule' | 'greeting' | 'notice'
 
 export const LAYOUT_PATTERNS: Record<LayoutPattern, {
   label: string
@@ -90,6 +98,8 @@ export const LAYOUT_PATTERNS: Record<LayoutPattern, {
   search: string
   styles: CreativeStyle[]
   carouselOnly?: boolean
+  /** Announcement layouts: picked (only) for announcement posts of these kinds. */
+  announce?: AnnouncementKind[]
 }> = {
   type_led: {
     label: 'Big type on brand color',
@@ -159,6 +169,44 @@ export const LAYOUT_PATTERNS: Record<LayoutPattern, {
     styles: ['transition', 'how_to', 'before_after', 'listicle'],
     carouselOnly: true,
   },
+  // Announcements (Dec 2026 research: holiday-hours / "we're closed" posts on
+  // Behance, Pinterest, Canva, Venngage, Brandcrowd): the message IS the design —
+  // status word and dates biggest, reopening date impossible to miss, few words.
+  notice_board: {
+    label: 'Notice board',
+    recipe: 'Type-only announcement. A badge pill on top ("HOLIDAY NOTICE", "PAALALA"); the status as a huge 1-3 word headline ("*Sarado* kami", "Bagong dating!"); the dates as ONE number text in a full-width band ("Dec 31 – Jan 1"); the reopening or key detail as a subheadline in a yellow pill ("Bukas ulit: Sat, Jan 2"); one short body line (greeting or reminder). Thin hazard tape across two corners. No photo.',
+    search: 'store closed announcement post',
+    styles: [],
+    announce: ['schedule', 'notice'],
+  },
+  calendar_dates: {
+    label: 'Calendar dates',
+    recipe: 'Tear-off calendar cards in a row, one per date: each date is its own number text written month + day ("Dec 31", "Jan 1", "Jan 2"), and each gets a label text right after it ("Sarado" / "Closed" or "Bukas" / "Open"); closed days are stamped, the reopening day is the yellow card. Badge and a short headline above the cards ("Holiday schedule"), a subheadline and one body line below. Use the exact dates from the brief, never invent any. No photo.',
+    search: 'holiday hours calendar post',
+    styles: [],
+    announce: ['schedule'],
+  },
+  hazard_notice: {
+    label: 'Hazard tape notice',
+    recipe: 'Construction-site notice: two yellow-and-slate hazard tapes cross the dark background; a white rounded notice plaque in the middle holds everything centered — badge ("NOTICE"), headline, the key date or detail as a number text, a subheadline and one body line. No photo.',
+    search: 'hazard tape poster design',
+    styles: [],
+    announce: ['schedule', 'notice'],
+  },
+  ticket_stub: {
+    label: 'Ticket',
+    recipe: 'A big admission-ticket card on a light background: the slate main part holds the badge, headline and a short body; a perforated tear line (half-circle notches on both edges) separates the yellow stub holding the date or key fact as a number text with a label under it. Optional small photo at the top of the ticket.',
+    search: 'ticket style social media post',
+    styles: [],
+    announce: ['notice', 'greeting'],
+  },
+  greeting_card: {
+    label: 'Greeting card',
+    recipe: 'Festive greeting on dark slate: a thin double yellow frame inset from the edges, a soft yellow glow and small confetti dots; everything centered — badge ("MALIGAYANG PASKO"), the greeting as the headline, an optional number text (the year, "2027"), a warm subheadline and one body line of thanks. Optional round photo above the text.',
+    search: 'holiday greeting post design',
+    styles: [],
+    announce: ['greeting'],
+  },
 }
 
 export const LAYOUT_PATTERN_KEYS = Object.keys(LAYOUT_PATTERNS) as LayoutPattern[]
@@ -173,9 +221,24 @@ export function layoutPatternOf(prompt: string | null | undefined): LayoutPatter
   return LAYOUT_PATTERN_KEYS.find((k) => LAYOUT_PATTERNS[k].label === label) ?? null
 }
 
-/** A pattern that suits the style/format, different from the previous one. */
-export function pickLayoutPattern(format: ContentFormat, style: CreativeStyle | null, previous: LayoutPattern | null): LayoutPattern {
-  const usable = LAYOUT_PATTERN_KEYS.filter((k) => k !== previous && (format === 'carousel' || !LAYOUT_PATTERNS[k].carouselOnly))
+/** Is this post an announcement (closure, schedule, greeting, news)? From its title and brief. */
+export function announcementKind(text: string): AnnouncementKind | null {
+  const t = text.toLowerCase()
+  if (/\b(closed?|closure|sarado|holiday (hours|schedule)|store hours|schedule|bukas (na )?ulit|back on|reopen|open again|walang pasok|no operations?)\b/.test(t)) return 'schedule'
+  if (/\b(merry|christmas|pasko|new year|bagong taon|manigong|maligayang|greetings?|happy (holidays|fiesta|anniversary|mother|father)|fiesta|thank you|salamat sa (inyong|lahat))\b/.test(t)) return 'greeting'
+  if (/\b(announcement|anunsyo|notice|paalala|abiso|reminder|new arrivals?|bagong dating|now available|meron na|coming soon|we('| a)re (moving|open))\b/.test(t)) return 'notice'
+  return null
+}
+
+/** A pattern that suits the post, different from the previous one. Announcements get announcement layouts. */
+export function pickLayoutPattern(format: ContentFormat, style: CreativeStyle | null, previous: LayoutPattern | null, texts: (string | null | undefined)[] = []): LayoutPattern {
+  // The title decides first (a greeting whose brief mentions the closure is still a greeting).
+  const kind = texts.reduce<AnnouncementKind | null>((k, t) => k ?? (t ? announcementKind(t) : null), null)
+  if (kind) {
+    const pool = LAYOUT_PATTERN_KEYS.filter((k) => k !== previous && LAYOUT_PATTERNS[k].announce?.includes(kind))
+    if (pool.length) return pool[Math.floor(Math.random() * pool.length)]
+  }
+  const usable = LAYOUT_PATTERN_KEYS.filter((k) => k !== previous && !LAYOUT_PATTERNS[k].announce && (format === 'carousel' || !LAYOUT_PATTERNS[k].carouselOnly))
   const suited = style ? usable.filter((k) => LAYOUT_PATTERNS[k].styles.includes(style)) : []
   const pool = suited.length ? suited : usable
   return pool[Math.floor(Math.random() * pool.length)]
@@ -347,6 +410,9 @@ export function canvaSpecPrompt(ctx: CanvaPostContext): string {
       ? `Featured product: ${ctx.product.name}${ctx.product.category ? ` (${ctx.product.category})` : ''}. ${ctx.product.hasPhoto ? 'SYD has a real photo of it — use image_kind product_photo for the hero image.' : 'No real photo on file — use ai_image or stock_photo that shows this exact product type realistically.'}`
       : '',
     `\nLAYOUT PATTERN (required — build every slide on it, adapted to the brand kit): ${LAYOUT_PATTERNS[ctx.pattern].label} — ${LAYOUT_PATTERNS[ctx.pattern].recipe}`,
+    announcementKind([ctx.title, ctx.description].filter(Boolean).join(' '))
+      ? '\nANNOUNCEMENT: the message itself is the hero — the status, the dates and the reopening (or the greeting) are the biggest, clearest things on the slide. Copy every date and weekday exactly as the brief says; never invent or change a date. Few words, no product photos unless the brief asks.'
+      : '',
     ctx.previous_prompt ? `\nThis is a REGENERATION. The previous design is below — use different background treatments, images and headline wording while keeping the same message:\n${ctx.previous_prompt.slice(0, 1500)}` : '',
     '',
     'Design it. Use real Canva-buildable elements only. Size text so it fits its max_lines at that size on a 1080 px canvas.',

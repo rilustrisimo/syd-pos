@@ -463,7 +463,205 @@ function connectedSwipe(c: Ctx): ReactElement[] {
   ]
 }
 
+// ── Announcements: the message is the design ───────────────────
+
+const none = (key: string) => <Box key={key} style={{ display: 'none' }} />
+/** A strip of hazard tape (yellow/slate stripes) rotated across the canvas. */
+const tape = (key: string, left: number, top: number, width: number, deg: number, height = 64) =>
+  <Box key={key} style={{ left, top, width, height, backgroundImage: HAZARD, transform: `rotate(${deg}deg)`, boxShadow: '0 10px 24px rgba(0,0,0,0.25)' }} />
+
+function noticeBoard(c: Ctx): ReactElement[] {
+  const dark = c.slide.bg === 'slate' || c.slide.bg === 'steel'
+  const top = 196
+  const photo = c.img(0)
+  return [
+    <Box key="bg" style={{ left: 0, top: 0, width: W, height: CTA_TOP, backgroundColor: dark ? SLATE : LIGHT }} />,
+    tape('tapeA', 620, 40, 620, 28),
+    tape('tapeB', -160, c.bottom - 40, 560, 28, 48),
+    <Box key="content" fit style={{ left: M, top, width: W - 2 * M, height: c.bottom - top - 60, flexDirection: 'column', justifyContent: 'center', gap: 30 }}>
+      {texts(c.slide, ['badge']).map(({ t, i }) => (
+        <div key={i} style={{ display: 'flex', alignSelf: 'flex-start', backgroundColor: dark ? YELLOW : SLATE, borderRadius: 999, padding: '10px 28px' }}>
+          <TextBlock t={{ ...t, highlight: 'none' }} i={i} o={{ dark: !dark, color: dark ? SLATE : YELLOW }} />
+        </div>
+      ))}
+      {textEls(texts(c.slide, ['headline']), { dark })}
+      {texts(c.slide, ['number']).map(({ t, i }) => (
+        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 28, backgroundColor: dark ? WHITE : SLATE, borderRadius: 22, padding: '22px 34px' }}>
+          <Icon k="calendar" size={84} color={dark ? SLATE : YELLOW} stroke={2.2} />
+          <TextBlock t={{ ...t, highlight: 'none' }} i={i} o={{ dark: !dark, color: dark ? SLATE : YELLOW }} />
+        </div>
+      ))}
+      {texts(c.slide, ['subheadline']).map(({ t, i }) => (
+        <div key={i} style={{ display: 'flex', alignSelf: 'flex-start', backgroundColor: YELLOW, borderRadius: 16, padding: '12px 26px' }}>
+          <TextBlock t={{ ...t, highlight: 'none' }} i={i} o={{ dark: false, color: SLATE }} />
+        </div>
+      ))}
+      {textEls(texts(c.slide, ['body', 'label']), { dark })}
+      {photo ? <Photo src={photo} w={W - 2 * M} h={260} radius={22} style={{ flexShrink: 0 }} /> : null}
+    </Box>,
+  ]
+}
+
+// Month names, English and Filipino (Ene, Peb, Abr, Hun, Hul, Ago, Set, Okt, Nob, Dis).
+const MONTH = /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|peb|abr|hun|hul|ago|set|okt|nob|dis)/i
+
+/** "Dec 31", "31 Dec", "Dec 31 – Jan 2" → [{ month: 'DEC', day: '31' }, …] (a bare day keeps the month before it). */
+export function parseDates(text: string): { month: string; day: string; through?: boolean }[] {
+  const out: { month: string; day: string; through?: boolean }[] = []
+  let month = '', range = false
+  // Keep the separators: a dash / "to" / "hanggang" makes a range.
+  for (const part of text.replace(/\*/g, '').split(/(\s*(?:–|—|-|\bto\b|\bhanggang\b|,|&|\bat\b|\band\b)\s*)/i)) {
+    if (/^\s*(–|—|-|to|hanggang)\s*$/i.test(part)) { range = true; continue }
+    if (/^\s*(,|&|at|and)?\s*$/i.test(part)) { range = false; continue }
+    const md = /([A-Za-zñÑ]{3,})\.?\s*(\d{1,2})\b/.exec(part), dm = /(\d{1,2})\s*([A-Za-zñÑ]{3,})/.exec(part)
+    const hit = md && MONTH.test(md[1]) ? { m: md[1], d: md[2] } : dm && MONTH.test(dm[2]) ? { m: dm[2], d: dm[1] } : null
+    const bare = /^\D*(\d{1,2})\D*$/.exec(part)
+    if (!hit && !(bare && month)) { range = false; continue }
+    if (hit) month = hit.m.slice(0, 3).toUpperCase()
+    const day = hit ? hit.d : bare![1]
+    const prev = out[out.length - 1]
+    // A short range in one month shows every day; a long one shows its ends joined by an arrow.
+    if (range && prev && prev.month === month && +day - +prev.day >= 1 && +day - +prev.day <= 3) {
+      for (let k = +prev.day + 1; k <= +day; k++) out.push({ month, day: String(k) })
+    } else out.push({ month, day, ...(range && prev ? { through: true } : {}) })
+    range = false
+  }
+  return out.slice(0, 4)
+}
+
+function calendarDates(c: Ctx): ReactElement[] {
+  // Every number text is a date (or a range); labels say Closed / Open per date, in order.
+  const dates = texts(c.slide, ['number']).flatMap(({ t }) => parseDates(t.text))
+  if (!dates.length) return noticeBoard(c)
+  const labels = texts(c.slide, ['label']).map(({ t }) => t.text.replace(/\*/g, '').trim())
+  const isOpen = (k: number) => /open|bukas|back|balik|resume/i.test(labels[k] ?? '') || (!labels[k] && k === dates.length - 1 && dates.length > 1 && labels.some((l) => /closed|sarado/i.test(l)))
+  const n = dates.length
+  const gap = 24
+  const cw = Math.min(n === 1 ? 340 : 290, Math.floor((W - 2 * M - gap * (n - 1)) / n))
+  const ch = Math.round(cw * 1.32)
+  const head = 300
+  const footH = 190
+  // The head, the cards and the lines under them, centred in the space between the logo and the CTA.
+  const y0 = 180 + Math.max(0, Math.round((c.bottom - 180 - (head + ch + 50 + footH)) / 2))
+  const rowTop = y0 + head
+  const rowLeft = Math.round((W - (n * cw + (n - 1) * gap)) / 2)
+  return [
+    <Box key="bg" style={{ left: 0, top: 0, width: W, height: CTA_TOP, backgroundColor: SLATE }} />,
+    <Box key="glow" style={{ left: 0, top: rowTop - 120, width: W, height: ch + 240, backgroundImage: 'radial-gradient(ellipse at center, rgba(255,193,7,0.16) 0%, rgba(15,23,42,0) 70%)' }} />,
+    <Box key="head" fit style={{ left: M, top: y0, width: W - 2 * M, height: head - 40, flexDirection: 'column', justifyContent: 'flex-end', gap: 18 }}>
+      {texts(c.slide, ['badge']).map(({ t, i }) => <TextBlock key={i} t={{ ...t, highlight: 'none' }} i={i} o={{ dark: true, color: YELLOW }} />)}
+      {textEls(texts(c.slide, ['headline']), { dark: true })}
+    </Box>,
+    ...dates.map((d, k) => {
+      const open = isOpen(k)
+      const stamp = labels[k] || (open ? 'Open' : 'Closed')
+      return (
+        <Box key={`cal${k}`} style={{ left: rowLeft + k * (cw + gap), top: rowTop, width: cw, height: ch, flexDirection: 'column', backgroundColor: WHITE, borderRadius: 22, overflow: 'hidden', boxShadow: open ? `0 0 0 6px ${YELLOW}, 0 24px 50px rgba(0,0,0,0.45)` : '0 20px 44px rgba(0,0,0,0.4)' }}>
+          <div style={{ display: 'flex', height: Math.round(ch * 0.26), alignItems: 'center', justifyContent: 'center', backgroundColor: open ? YELLOW : hex('steel'), color: open ? SLATE : WHITE, fontFamily: FONT_HEAD, fontWeight: 800, fontSize: Math.round(cw * 0.17), letterSpacing: '0.08em' }}>{d.month}</div>
+          <div style={{ display: 'flex', flexGrow: 1, alignItems: 'center', justifyContent: 'center', color: SLATE, fontFamily: FONT_HEAD, fontWeight: 900, fontSize: Math.round(cw * 0.46), letterSpacing: '-0.02em' }}>{d.day}</div>
+          {/* Closed / Open stamp in its own row under the day */}
+          <div style={{ display: 'flex', height: Math.round(ch * 0.25), alignItems: 'flex-start', justifyContent: 'center' }}>
+            <div style={{ display: 'flex', transform: 'rotate(-6deg)', border: `4px solid ${open ? SLATE : hex('steel')}`, borderRadius: 10, padding: '3px 14px', backgroundColor: open ? YELLOW : WHITE, color: open ? SLATE : hex('steel'), fontFamily: FONT_HEAD, fontWeight: 900, fontSize: Math.max(20, Math.round(cw * 0.11)), letterSpacing: '0.06em' }}>{stamp.toUpperCase().slice(0, 12)}</div>
+          </div>
+          {/* Binder rings */}
+          <div style={{ display: 'flex', position: 'absolute', left: Math.round(cw * 0.22), top: 14, width: 18, height: 18, borderRadius: 18, backgroundColor: 'rgba(15,23,42,0.55)' }} />
+          <div style={{ display: 'flex', position: 'absolute', right: Math.round(cw * 0.22), top: 14, width: 18, height: 18, borderRadius: 18, backgroundColor: 'rgba(15,23,42,0.55)' }} />
+        </Box>
+      )
+    }),
+    // "Through" arrows on top of the cards they join.
+    ...dates.filter((d) => d.through).map((d) => {
+      const k = dates.indexOf(d)
+      return <Box key={`thru${k}`} style={{ left: rowLeft + k * (cw + gap) - gap / 2 - 26, top: rowTop + ch / 2 - 26, width: 52, height: 52, borderRadius: 52, backgroundColor: YELLOW, alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 20px rgba(0,0,0,0.4)' }}><Icon k="arrow_right" size={32} color={SLATE} stroke={3} /></Box>
+    }),
+    <Box key="foot" fit style={{ left: M, top: rowTop + ch + 50, width: W - 2 * M, height: Math.min(footH + 40, c.bottom - (rowTop + ch + 50)), flexDirection: 'column', alignItems: 'center', gap: 16 }}>
+      {textEls(texts(c.slide, ['subheadline', 'body']), { dark: true, align: 'center' })}
+    </Box>,
+  ]
+}
+
+function hazardNotice(c: Ctx): ReactElement[] {
+  const plaqueTop = 300
+  const plaqueH = c.bottom - plaqueTop - 30
+  return [
+    <Box key="bg" style={{ left: 0, top: 0, width: W, height: CTA_TOP, backgroundColor: SLATE }} />,
+    tape('tapeA', -200, 250, W + 400, -9, 96),
+    tape('tapeB', -200, c.bottom - 110, W + 400, 7, 96),
+    <Box key="plaque" fit style={{ left: M + 24, top: plaqueTop, width: W - 2 * M - 48, height: plaqueH, backgroundColor: WHITE, borderRadius: 30, border: `6px solid ${SLATE}`, boxShadow: '0 30px 70px rgba(0,0,0,0.5)', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '40px 44px', gap: 22 }}>
+      {texts(c.slide, ['badge']).map(({ t, i }) => (
+        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 14, backgroundColor: SLATE, borderRadius: 999, padding: '10px 26px' }}>
+          <Icon k="alert" size={34} color={YELLOW} stroke={2.6} />
+          <TextBlock t={{ ...t, highlight: 'none' }} i={i} o={{ dark: true, color: YELLOW }} />
+        </div>
+      ))}
+      {textEls(texts(c.slide, ['headline']), { dark: false, align: 'center' })}
+      {texts(c.slide, ['number']).map(({ t, i }) => (
+        <div key={i} style={{ display: 'flex', alignSelf: 'center', backgroundColor: YELLOW, borderRadius: 18, padding: '10px 30px' }}>
+          <TextBlock t={{ ...t, highlight: 'none' }} i={i} o={{ dark: false, color: SLATE, align: 'center' }} />
+        </div>
+      ))}
+      {textEls(texts(c.slide, ['subheadline', 'body', 'label']), { dark: false, align: 'center' })}
+    </Box>,
+  ]
+}
+
+function ticketStub(c: Ctx): ReactElement[] {
+  const photo = c.img(0)
+  const top = 200
+  const x = M + 10
+  const w = W - 2 * M - 20
+  const stubH = 300
+  const cut = c.bottom - stubH - 20
+  const bg = c.slide.bg === 'white' ? WHITE : LIGHT
+  const notch = 56
+  return [
+    <Box key="bg" style={{ left: 0, top: 0, width: W, height: CTA_TOP, backgroundColor: bg, backgroundImage: 'radial-gradient(rgba(15,23,42,0.08) 2px, transparent 2px)', backgroundSize: '28px 28px' }} />,
+    <Box key="main" fit style={{ left: x, top, width: w, height: cut - top, backgroundColor: SLATE, borderRadius: '36px 36px 0 0', flexDirection: 'column', justifyContent: 'center', padding: '44px 52px', gap: 22, boxShadow: '0 24px 60px rgba(15,23,42,0.3)' }}>
+      {photo ? <Photo src={photo} w={w - 104} h={240} radius={20} style={{ flexShrink: 0 }} /> : null}
+      {texts(c.slide, ['badge']).map(({ t, i }) => <TextBlock key={i} t={{ ...t, highlight: 'none' }} i={i} o={{ dark: true, color: YELLOW }} />)}
+      {textEls(texts(c.slide, ['headline', 'subheadline', 'body']), { dark: true })}
+    </Box>,
+    <Box key="stub" fit style={{ left: x, top: cut, width: w, height: c.bottom - cut, backgroundColor: YELLOW, borderRadius: '0 0 36px 36px', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '20px 40px' }}>
+      {textEls(texts(c.slide, ['number']), { dark: false, color: SLATE, align: 'center' })}
+      {textEls(texts(c.slide, ['label']), { dark: false, color: SLATE, align: 'center' })}
+    </Box>,
+    // Perforation: notches on both edges and a row of holes.
+    <Box key="notchL" style={{ left: x - notch / 2, top: cut - notch / 2, width: notch, height: notch, borderRadius: notch, backgroundColor: bg }} />,
+    <Box key="notchR" style={{ left: x + w - notch / 2, top: cut - notch / 2, width: notch, height: notch, borderRadius: notch, backgroundColor: bg }} />,
+    <Box key="holes" style={{ left: x + notch / 2 + 14, top: cut - 6, width: w - notch - 28, height: 12, justifyContent: 'space-between' }}>
+      {Array.from({ length: 20 }, (_, k) => <div key={k} style={{ display: 'flex', width: 12, height: 12, borderRadius: 12, backgroundColor: bg }} />)}
+    </Box>,
+  ]
+}
+
+function greetingCard(c: Ctx): ReactElement[] {
+  const photo = c.img(0)
+  const frame = 40
+  // Fixed confetti (the same every render).
+  const dots = [[120, 230, 14, 1], [930, 210, 10, 0], [980, 420, 16, 1], [90, 520, 9, 0], [160, 900, 12, 1], [940, 860, 10, 1], [860, 1060, 14, 0], [210, 1080, 10, 0], [520, 196, 8, 1], [60, 760, 12, 1], [1010, 640, 9, 0], [700, 1090, 8, 1]]
+  const top = photo ? 470 : 230
+  return [
+    <Box key="bg" style={{ left: 0, top: 0, width: W, height: CTA_TOP, backgroundColor: SLATE, backgroundImage: 'radial-gradient(ellipse at 50% 42%, rgba(255,193,7,0.22) 0%, rgba(15,23,42,0) 62%)' }} />,
+    <Box key="frame1" style={{ left: frame, top: frame + 120, width: W - 2 * frame, height: CTA_TOP - 2 * frame - 120, border: `3px solid ${YELLOW}`, borderRadius: 26 }} />,
+    <Box key="frame2" style={{ left: frame + 14, top: frame + 134, width: W - 2 * frame - 28, height: CTA_TOP - 2 * frame - 148, border: '2px solid rgba(255,193,7,0.45)', borderRadius: 20 }} />,
+    ...dots.map(([x, y, r, yel], k) => <Box key={`dot${k}`} style={{ left: x, top: y, width: r, height: r, borderRadius: r, backgroundColor: yel ? YELLOW : WHITE, opacity: 0.85 }} />),
+    photo ? <Box key="photo" style={{ left: (W - 250) / 2, top: 205, width: 250, height: 250, borderRadius: 250, border: `8px solid ${YELLOW}`, overflow: 'hidden' }}><Photo src={photo} w={234} h={234} radius={234} /></Box> : none('nophoto'),
+    <Box key="content" fit style={{ left: M + 40, top, width: W - 2 * M - 80, height: c.bottom - top - 40, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 22 }}>
+      {texts(c.slide, ['badge']).map(({ t, i }) => <TextBlock key={i} t={{ ...t, highlight: 'none' }} i={i} o={{ dark: true, color: YELLOW, align: 'center' }} />)}
+      {textEls(texts(c.slide, ['headline']), { dark: true, align: 'center' })}
+      {textEls(texts(c.slide, ['number']), { dark: true, color: YELLOW, align: 'center' })}
+      <div style={{ display: 'flex', width: 140, height: 6, borderRadius: 6, backgroundColor: YELLOW }} />
+      {textEls(texts(c.slide, ['subheadline', 'body', 'label']), { dark: true, align: 'center' })}
+    </Box>,
+  ]
+}
+
 const LAYOUTS: Record<PostDesign['pattern'], (c: Ctx) => ReactElement[]> = {
+  notice_board: noticeBoard,
+  calendar_dates: calendarDates,
+  hazard_notice: hazardNotice,
+  ticket_stub: ticketStub,
+  greeting_card: greetingCard,
   type_led: typeLed,
   split_panel: splitPanel,
   hero_cutout: heroCutout,
