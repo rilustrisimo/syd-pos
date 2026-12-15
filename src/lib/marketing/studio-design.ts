@@ -36,7 +36,7 @@ export type Shape = keyof typeof SHAPES
 export const SHAPE_IDS = Object.keys(SHAPES) as Shape[]
 
 export const MATERIALS = [
-  'concrete', 'wet_concrete', 'old_concrete', 'galvanized', 'steel', 'rebar', 'rust', 'painted_metal', 'chrome',
+  'concrete', 'wet_concrete', 'old_concrete', 'galvanized', 'steel', 'rebar', 'rust', 'painted_metal', 'chrome', 'copper',
   'wood', 'plywood', 'fiber_cement', 'plastic', 'pvc', 'rubber', 'glass', 'water', 'tile', 'grout',
   'paint', 'plaster', 'putty', 'membrane', 'soil', 'sand', 'gravel', 'fabric', 'paper',
 ] as const
@@ -361,7 +361,8 @@ FIRST decide the explainer type:
   One step per option, each its own station side by side along x (about
   1.5 m apart): the option shown WHERE it's used (e.g. 10 mm as stirrups
   around a tie beam cage, 16 mm as the main bars of a heavy column), at real
-  size. Give each station's main part tag = the option ("10 mm") and
+  size. Electrical wire: name sizes "THHN #12" with mm² in tagNote
+  ("3.5 mm² · Outlets"). Give each station's main part tag = the option ("10 mm") and
   tagNote = its uses in 2–3 words. problem = a display of all options
   side by side, each tagged (no defects).
 

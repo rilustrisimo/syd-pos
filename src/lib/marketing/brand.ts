@@ -16,6 +16,26 @@ export const SITE_LINE = 'or browse products at sydconstruct.com'
 // voiceovers) — pointing to it, never typing it, so it can't come out wrong.
 export const CALL_MENTION = 'call or text us (number below)'
 
+// Electrical wire sizes as sold in the Philippines: the AWG number staff and
+// electricians ask for, with its metric size (mm²) for knowledge. A smaller
+// number is a THICKER wire.
+export const WIRE_SIZES: { awg: number; mm2: string; use?: string }[] = [
+  { awg: 14, mm2: '2.0', use: 'lighting circuits' },
+  { awg: 12, mm2: '3.5', use: 'convenience outlets' },
+  { awg: 10, mm2: '5.5', use: 'aircon and heavy appliances' },
+  { awg: 8, mm2: '8.0', use: 'heavy appliances, sub-feeders' },
+  { awg: 6, mm2: '14' },
+  { awg: 4, mm2: '22' },
+  { awg: 2, mm2: '30' },
+]
+const SAY_NUM: Record<number, string> = { 2: 'two', 4: 'four', 6: 'six', 8: 'eight', 10: 'ten', 12: 'twelve', 14: 'fourteen' }
+export const WIRE_NAMING = `Electrical wire (THHN / THW): name a size by its NUMBER first, then
+its mm² for knowledge — written "THHN #12 (3.5 mm²)", never the mm² alone.
+In a voiceover "say" line: "THHN number twelve, o three point five millimeter squared"
+(the number in words, "number" not "#"). Smaller number = thicker wire. Sizes:
+${WIRE_SIZES.map((w) => `#${w.awg} = ${w.mm2} mm²${w.use ? ` (${w.use})` : ''}`).join(', ')}.
+Spoken: ${WIRE_SIZES.slice(0, 4).map((w) => `#${w.awg} "number ${SAY_NUM[w.awg]}"`).join(', ')}.`
+
 export const BUSINESS_CONTEXT = `SYD Construction Supplies Trading is a hardware / construction supplies
 store in Talakag, Bukidnon, Philippines. Customers order on sydconstruct.com
 by adding items and quantities and submitting a quote request — prices are
@@ -37,7 +57,8 @@ only the second option ("or browse the products on sydconstruct.com") —
 never ask people to request a quote on the website. Never write the phone number or a street address
 yourself — say "${CALL_MENTION}" in captions and "the number's on screen"
 in voiceovers; the store's real number is added to every caption and
-creative automatically.`
+creative automatically.
+${WIRE_NAMING}`
 
 export const AUDIENCE_BRIEFS: Record<ContentAudience, string> = {
   contractor:

@@ -7,6 +7,8 @@
 // not read aloud; "Es-Way-Dee" is read as S-Y-D; Taglish lines keep Tagalog
 // pronunciation.
 
+import { WIRE_NAMING } from '@/lib/marketing/brand'
+
 /** Delivery tags the writer may use (documented/common Gemini TTS tags work best). */
 export const DELIVERY_TAGS = [
   // emotion / tone
@@ -49,6 +51,9 @@ const VOICE_FIXES: [RegExp, (m: string, ...g: string[]) => string][] = [
   [/(?<![\w-])mga(?![\w-])/gi, () => 'Mga'],
   [/(?<![\w-])graba(?![\w-])/gi, (m) => keepCase(m, 'grába')],
   [/(?<![\w-])i-(?=[a-z])/g, () => 'I-'],
+  // Wire sizes typed the written way: "#12" → "number 12", "3.5 mm²" → "3.5 millimeter squared".
+  [/#\s?(\d{1,2})\b/g, (_m, n) => `number ${n}`],
+  [/\s?mm(²|2)(?!\w)/g, () => ' millimeter squared'],
 ]
 
 /** A voice line with the owner-checked spellings applied (tags are left alone). */
@@ -63,7 +68,7 @@ export function voiceText(say: string): string {
 
 // Sound-it-out spellings → how they're written on screen (captions sometimes
 // copy the voice spelling; this puts it back).
-const RESPELLINGS: [RegExp, string][] = [
+const RESPELLINGS: [RegExp, string | ((m: string) => string)][] = [
   [/\bEs-?Way-?Dee\s+construct\s+dot\s+com\b/gi, 'sydconstruct.com'],
   [/\bEs-?Way-?Dee\b/gi, 'SYD'],
   [/\bSee-?Eych-?Bee\b/gi, 'CHB'],
@@ -71,6 +76,16 @@ const RESPELLINGS: [RegExp, string][] = [
   [/\bPee-?Pee-?Ar\b/gi, 'PPR'],
   [/\bDee-?Ay-?Way\b/gi, 'DIY'],
   [/\bJee-?Ay\b/gi, 'G.I.'],
+  [/\bTee-?Eych-?Eych-?En\b/gi, 'THHN'],
+  // Wire sizes said the spoken way → written: "THHN number twelve" → "THHN #12", "3.5 millimeter squared" → "3.5 mm²".
+  [/\b(THHN|THW|wire)\s+number\s+(two|four|six|eight|ten|twelve|fourteen|\d{1,2})\b/gi, '$1 #$2'],
+  [/#(two|four|six|eight|ten|twelve|fourteen)\b/gi, (m: string) => '#' + ({ two: 2, four: 4, six: 6, eight: 8, ten: 10, twelve: 12, fourteen: 14 } as Record<string, number>)[m.slice(1).toLowerCase()]],
+  [/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|twenty-two|twenty two|thirty)(?:\s+point\s+(zero|one|two|three|four|five|six|seven|eight|nine))?\s+(?:millimeters?|millimetre)\s+squared\b/gi, (m: string) => {
+    const N: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, 'twenty-two': 22, 'twenty two': 22, thirty: 30 }
+    const g = /^(.+?)(?:\s+point\s+(\w+))?\s+(?:millimeters?|millimetre)/i.exec(m)!
+    return `${N[g[1].toLowerCase()]}${g[2] ? '.' + N[g[2].toLowerCase()] : ''} mm²`
+  }],
+  [/(\d)\s*(?:millimeters?|millimetre)\s+squared\b/gi, '$1 mm²'],
   [/(?<![\w-])pah(?![\w-])/g, 'pa'],
   [/(?<![\w-])Pah(?![\w-])/g, 'Pa'],
   [/grába/g, 'graba'],
@@ -83,7 +98,7 @@ const RESPELLINGS: [RegExp, string][] = [
 /** On-screen text: no tags, and acronyms/website in their written form. */
 export function captionText(text: string): string {
   let t = stripDeliveryTags(text)
-  for (const [re, written] of RESPELLINGS) t = t.replace(re, written)
+  for (const [re, written] of RESPELLINGS) t = t.replace(re, written as string)
   return t.replace(/\.\.\.\s*/g, ' ').replace(/\s{2,}/g, ' ').trim()
 }
 
@@ -123,5 +138,7 @@ DELIVERY (no monotone robot voice):
   of the whole script, never more than one per line. Most lines need none. Sounds like [sigh] [laughs] [gasp] only where
   a real person would make them (max 3 in the whole script).
 - Questions end with "?" and excitement with "!" so the voice rises naturally.
-- Never put the speaker's name or stage directions in "say" or "caption".`
+- Never put the speaker's name or stage directions in "say" or "caption".
+
+${WIRE_NAMING}`
 

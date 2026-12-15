@@ -472,7 +472,7 @@ function studio3dStart() {
       old_concrete: () => std(0x77746d, { roughness: 1 }), galvanized: () => std(0x8f989f, { metalness: 0.9, roughness: 0.38 }),
       steel: () => std(0xb9c0c8, { metalness: 0.9, roughness: 0.28 }), rebar: () => std(0x5b524a, { metalness: 0.75, roughness: 0.45 }),
       rust: () => std(0x6a3a1e, { metalness: 0.2, roughness: 0.95, side: DS }), painted_metal: () => phys(c ?? 0xb3261e, { metalness: 0.55, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.2, side: DS }),
-      chrome: () => std(0xe6e9ee, { metalness: 1, roughness: 0.12 }), wood: () => std(c ?? 0xa8743f, { roughness: 0.8 }),
+      chrome: () => std(0xe6e9ee, { metalness: 1, roughness: 0.12 }), copper: () => std(0xc8743a, { metalness: 1, roughness: 0.28 }), wood: () => std(c ?? 0xa8743f, { roughness: 0.8 }),
       plywood: () => std(0xc49a5e, { roughness: 0.75 }), fiber_cement: () => std(c ?? 0xb9b6ae, { roughness: 0.85 }),
       plastic: () => phys(c ?? 0xd8d8d8, { roughness: 0.35, clearcoat: 0.3, side: DS }), pvc: () => phys(c ?? 0x2f6db5, { roughness: 0.35, clearcoat: 0.5 }),
       rubber: () => std(0x161616, { roughness: 0.6 }), glass: () => phys(0xdfefff, { roughness: 0.05, transmission: 0.9, thickness: 0.1 }),
@@ -640,7 +640,9 @@ function studio3dStart() {
     })
     const probBox = new THREE.Box3().setFromObject(prob)
     return {
-      root, parts, center: [wc.x, wc.y, wc.z], r: R, elev: tall || thin ? 0.2 : 0.5, yaw0: thin ? 0.22 : tall ? 0.35 : 0.55, span: thin ? 0.45 : tall ? 0.6 : 1.0, yawMax: thin ? 0.75 : 0,
+      root, parts, center: [wc.x, wc.y, wc.z], r: R, elev: tall || thin ? 0.2 : 0.5,
+      // Guides: stations face the camera (walls, panels), so stay fairly square-on.
+      yaw0: D.explainer === 'guide' ? 0.15 : thin ? 0.22 : tall ? 0.35 : 0.55, span: D.explainer === 'guide' ? 0.5 : thin ? 0.45 : tall ? 0.6 : 1.0, yawMax: D.explainer === 'guide' ? 0.45 : thin ? 0.75 : 0,
       scale: sc, unit: D.unit, labels: D.steps, guide: D.explainer === 'guide', probBox: probBox.isEmpty() ? null : probBox,
       problem: { root: prob, update(t) { updateDefects(defects, t) } },
     }
