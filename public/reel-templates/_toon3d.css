@@ -9,6 +9,11 @@ html, body { margin:0; width:1080px; height:1920px; overflow:hidden; background:
 .items { position:absolute; left:90px; right:90px; top:340px; display:flex; flex-direction:column; gap:22px; align-items:center; }
 .item { background:var(--card); border:8px solid var(--ink); border-radius:999px; padding:10px 44px 2px; font:800 56px var(--font), Arial, sans-serif; color:var(--ink); box-shadow:0 8px 0 var(--ink); }
 .item b { color:var(--accent); margin-right:14px; }
+/* Items under a top card, or at the bottom when a speech bubble needs the top (no subtitles then). */
+.items.mid { top:760px; }
+.items.low { top:auto; bottom:96px; flex-direction:row; flex-wrap:wrap; justify-content:center; gap:14px; }
+.items.low .item { font-size:44px; padding:8px 28px 0; border-width:6px; box-shadow:0 6px 0 var(--ink); }
+.stamp.aside { top:1060px; } .stamp.low { top:auto; bottom:230px; }
 .logo { position:absolute; left:46px; top:var(--logo-top, 56px); padding:14px 22px; background:#fff; border:7px solid var(--ink); border-radius:26px; }
 .logo img { height:96px; display:block; }
 .photo { position:absolute; left:290px; top:260px; width:500px; height:500px; background:#fff; border:10px solid var(--ink); border-radius:36px; overflow:hidden; box-shadow:0 14px 0 var(--ink); }

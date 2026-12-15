@@ -148,6 +148,7 @@ export function storyboardPrompt(opts: {
     signature ? `VISUAL SIGNATURE for this reel: ${signature}` : '',
     'CAST (character ids):', castBrief(), '',
     `PROPS you can use: ${PROP_IDS.join(', ')}.`,
+    'Wiring: "electrical_wire" is a reel of THHN wire drawn in the size the line says (#14 red, #12 blue, #10 yellow, with its mm² on its tag; a line comparing sizes shows all three); "outlet" is a wall socket with a plug (place it on_wall; scorched when highlighted warn). Use the "smoke" effect for smoking outlets or overheating wire.',
     `POSES: ${POSES.join(', ')}. MOODS: ${MOODS.join(', ')}.`, '',
     `LANGUAGE for on-screen text: ${NARRATION_LANGUAGE_RULES[language]}`,
     idea?.title ? `POST IDEA: ${idea.title}${idea.angle ? ` — hook: ${idea.angle}` : ''}` : '',

@@ -20,6 +20,7 @@ const LOOKS: { id: StillLook; label: string }[] = [
   { id: 'toon-3d', label: 'Toon 3D' },
   { id: 'clay-3d', label: 'Clay 3D' },
   { id: 'golden-3d', label: 'Golden hour 3D' },
+  { id: 'diorama-3d', label: 'Diorama 3D' },
 ]
 const MOODS = ['happy', 'worried', 'surprised', 'thinking', 'neutral'] as const
 type Person = CastStillOptions['cast'][number]

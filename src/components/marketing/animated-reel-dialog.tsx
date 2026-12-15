@@ -14,7 +14,7 @@ import { getContentMediaUrl } from '@/hooks/useContentMedia'
 import { useGenerateStoryboard, useLatestReelJob, useRenderReel, type ReelFormat } from '@/hooks/useReelRenders'
 import { getStoreContactInfo } from '@/lib/supabase/queries/shop-settings'
 import {
-  REEL_STYLES, buildReelData, formatPhoneForReel, POSES, MOODS, PROP_IDS,
+  REEL_STYLES, PICKABLE_REEL_STYLES, DEFAULT_REEL_STYLE, buildReelData, formatPhoneForReel, POSES, MOODS, PROP_IDS,
   type ReelStyle, type SceneRole, type Storyboard, type StoryboardScene, type Pose, type Mood, type PropId,
 } from '@/lib/marketing/reel-styles'
 import { CAST, isCastId } from '@/lib/marketing/cast'
@@ -63,7 +63,8 @@ export function AnimatedReelDialog({
   const frameRef = useRef<HTMLIFrameElement>(null)
   const stopRef = useRef<(() => void) | null>(null)
 
-  const style: ReelStyle = pickedStyle ?? (isStudio ? 'studio-3d' : job?.style && job.style in REEL_STYLES ? job.style : 'flat-poster')
+  // A reel last rendered in a 2D style (no longer offered) opens in the default 3D style.
+  const style: ReelStyle = pickedStyle ?? (isStudio ? 'studio-3d' : job?.style && (PICKABLE_REEL_STYLES as string[]).includes(job.style) ? job.style as ReelStyle : DEFAULT_REEL_STYLE)
   const voiceKey = suggestion.voice_media?.storage_key ?? null
   const hasNarration = !!voiceKey && (suggestion.voice_timepoints?.length ?? 0) > 0
 
@@ -308,7 +309,7 @@ export function AnimatedReelDialog({
               <div>
                 <h3 className="font-semibold mb-2">Style</h3>
                 <div className="grid grid-cols-4 gap-1.5 max-h-[340px] overflow-y-auto pr-1">
-                  {(Object.keys(REEL_STYLES) as ReelStyle[]).map((s) => (
+                  {PICKABLE_REEL_STYLES.map((s) => (
                     <button
                       key={s}
                       type="button"

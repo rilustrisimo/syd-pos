@@ -13,7 +13,7 @@ export type ReelStyle =
   | 'flat-poster' | 'pop-comic' | 'chalk-doodle' | 'golden-neon' | 'line-diagram' | 'whiteboard'
   | 'stick-figure' | 'sketchnote' | 'minimal-counter' | 'limited-animation' | 'silent-film'
   | 'paper-cutout' | 'shadow-puppet' | 'woodcut' | 'pixel-art' | 'pixel-grunge' | 'puppet-theatre' | 'cardboard-diorama'
-  | 'toon-3d' | 'clay-3d' | 'golden-3d' | 'studio-3d'
+  | 'toon-3d' | 'clay-3d' | 'golden-3d' | 'diorama-3d' | 'studio-3d'
 
 export const REEL_STYLES: Record<ReelStyle, { label: string; description: string }> = {
   'flat-poster': { label: 'Flat Poster', description: 'Bold flat shapes and hazard tape. Promos and product pushes.' },
@@ -39,11 +39,19 @@ export const REEL_STYLES: Record<ReelStyle, { label: string; description: string
   'toon-3d': { label: 'Toon 3D', description: 'Cel-shaded 3D world with ink outlines and a moving camera. Stories and explainers.' },
   'clay-3d': { label: 'Clay 3D', description: 'Soft pastel claymation look, no outlines. Friendly tips and family stories.' },
   'golden-3d': { label: 'Golden Hour 3D', description: 'Warm sunset light, long shadows, cinematic bars. History and big moments.' },
+  'diorama-3d': { label: 'Diorama 3D', description: 'Each scene is a tiny world on a floating cut-away block, seen from above. Where materials go: houses, rooms, sites.' },
   // Premium explainer (public/reel-templates/_studio3d.js): a realistic model built layer by layer.
   'studio-3d': { label: 'Studio 3D Explainer', description: 'Realistic 3D model built layer by layer in a dark studio, spec cards and step counter. "The 5 layers of…" explainers.' },
 }
 
 export const isReelStyle = (s: unknown): s is ReelStyle => typeof s === 'string' && s in REEL_STYLES
+
+/**
+ * The styles staff can pick (3D only, since Dec 2026). The 2D templates stay
+ * so reels already made in them still preview and re-render.
+ */
+export const PICKABLE_REEL_STYLES: ReelStyle[] = ['toon-3d', 'diorama-3d', 'clay-3d', 'golden-3d', 'studio-3d']
+export const DEFAULT_REEL_STYLE: ReelStyle = 'toon-3d'
 
 export type SceneRole = 'hook' | 'problem' | 'solution' | 'product' | 'proof' | 'cta'
 export const SCENE_ROLES: SceneRole[] = ['hook', 'problem', 'solution', 'product', 'proof', 'cta']
@@ -57,7 +65,7 @@ export type Mood = (typeof MOODS)[number]
 export const PROP_IDS = [
   'gi_sheet', 'gi_pipe', 'cyclone_wire', 'tie_wire', 'hollow_block', 'cement_bag', 'sand', 'gravel', 'rebar', 'plywood',
   'board', 'lumber', 'wall', 'tiles', 'angle_bar', 'purlin', 'door',
-  'paint_can', 'paint_roller', 'sealant', 'pvc_pipe', 'faucet', 'electrical_wire', 'bulb',
+  'paint_can', 'paint_roller', 'sealant', 'pvc_pipe', 'faucet', 'electrical_wire', 'outlet', 'bulb',
   'nails', 'hammer', 'shovel', 'wheelbarrow', 'truck', 'house', 'roof', 'fence',
   'pig', 'chicken', 'rain_cloud', 'sun', 'water_drop', 'crack', 'rust', 'phone',
   'termite', 'rotten_post', 'wet_soil', 'concrete_post', 'formwork', 'shield', 'bucket',

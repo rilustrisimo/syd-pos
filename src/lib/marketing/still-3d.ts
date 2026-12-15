@@ -14,7 +14,7 @@ export const STILL_SECONDS = 4
 /** The reel canvas is 1080x1920; the post photo is cut from its middle. */
 export const STILL_CANVAS = { width: 1080, height: 1920 }
 
-export type StillLook = 'toon-3d' | 'clay-3d' | 'golden-3d'
+export type StillLook = 'toon-3d' | 'clay-3d' | 'golden-3d' | 'diorama-3d'
 
 export interface CastStillOptions {
   kind: 'cast'

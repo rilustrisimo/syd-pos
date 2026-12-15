@@ -41,7 +41,7 @@ export const PROP_ACTIONS = ['none', 'drop_in', 'slide_in', 'spin', 'shake', 'br
 export const HIGHLIGHTS = ['none', 'warn', 'ok'] as const
 export const EFFECTS = [
   'rain', 'drip', 'sparkle', 'dust', 'confetti', 'x_mark', 'check_burst', 'arrows', 'speed_lines', 'lightning',
-  'clock', 'coins', 'question_marks', 'hearts', 'heat', 'splash', 'zzz', 'anger',
+  'clock', 'coins', 'question_marks', 'hearts', 'heat', 'splash', 'zzz', 'anger', 'smoke',
 ] as const
 export const TEXT_STYLES = ['karaoke', 'title_card', 'lower_third', 'speech_bubble', 'counter', 'myth_fact', 'quote_card', 'none'] as const
 export const TRANSITIONS = ['cut', 'whip_left', 'whip_right', 'zoom_through', 'fade_black', 'flash', 'iris', 'slide_up'] as const

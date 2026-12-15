@@ -443,9 +443,80 @@ function toon3dStart() {
     cement_bag: 'Semento', hollow_block: 'Hollow block', gi_sheet: 'G.I. sheet', gi_pipe: 'G.I. pipe', pvc_pipe: 'PVC pipe', rebar: 'Rebar',
     cyclone_wire: 'Cyclone wire', tie_wire: 'Tie wire', plywood: 'Plywood', board: 'Fiber cement board', lumber: 'Coco lumber', sand: 'Buhangin',
     gravel: 'Graba', paint_can: 'Pintura', paint_roller: 'Paint roller', sealant: 'Sealant', nails: 'Pako', hammer: 'Martilyo', shovel: 'Pala',
-    wheelbarrow: 'Kartilya', tiles: 'Tiles', faucet: 'Gripo', bulb: 'LED bulb', electrical_wire: 'THHN wire', angle_bar: 'Angle bar', purlin: 'C-purlin',
+    wheelbarrow: 'Kartilya', tiles: 'Tiles', faucet: 'Gripo', bulb: 'LED bulb', electrical_wire: 'THHN wire', outlet: 'Saksakan', angle_bar: 'Angle bar', purlin: 'C-purlin',
     door: 'Pinto', concrete_post: 'Concrete post', formwork: 'Formwork', wall: 'Pader', roof: 'Bubong', fence: 'Bakod', crack: 'Lamat',
     rust: 'Kalawang', termite: 'Anay', bucket: 'Timba', rotten_post: 'Bulok na poste', wet_soil: 'Basang lupa', water_drop: 'Tulo', shield: 'Matibay',
+  }
+  // ── Electrical wire, sized: THHN #14/#12/#10… (number → mm², colour), as in src/lib/marketing/brand.ts WIRE_SIZES.
+  const WIRE = { 14: ['2.0', 0xe03131], 12: ['3.5', 0x1c7ed6], 10: ['5.5', 0xf2c94c], 8: ['8.0', 0x343a40], 6: ['14', 0x2f9e44] }
+  /** The wire size a line names: "THHN #12", "number twelve", "3.5 mm²". */
+  function wireSizeIn(text) {
+    const t = String(text || '')
+    const n = /#\s?(\d{1,2})\b/.exec(t) || /\bnumber\s+(\d{1,2})\b/i.exec(t)
+    if (n && WIRE[+n[1]]) return +n[1]
+    const m = /(\d{1,2}(?:\.\d)?)\s*(?:mm²|mm2|millimeter)/i.exec(t)
+    if (m) { const k = Object.keys(WIRE).find((a) => +WIRE[a][0] === +m[1]); if (k) return +k }
+    return null
+  }
+  /** A tube through points (no outline: the hull trick only works on convex shapes). */
+  const tube = (pts, r, color, seg = 40) => part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), seg, r, 8), color, { outline: false })
+  /** A short cylinder from a to b. */
+  function rod(a, b, r, color) {
+    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), m = cyl(r, r, A.distanceTo(B), color, { outline: false }, 10)
+    m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize())
+    return m
+  }
+  /** A reel of THHN wire: drum, flanges, wound turns (thicker wire = fewer, fatter turns) and a free end with bare copper. */
+  function wireReel(awg) {
+    const [mm2, color] = WIRE[awg] || ['2.0', 0xf28c28]
+    const tr = 0.017 * Math.sqrt(+mm2 / 2), Y = 0.34, R0 = 0.15, half = 0.13
+    const g = new THREE.Group()
+    const drum = cyl(R0, R0, half * 2, 0xf1f3f5, {}, 20); drum.position.set(0, Y, 0); drum.rotation.z = Math.PI / 2; g.add(drum)
+    for (const sx of [-1, 1]) { const f = cyl(0.31, 0.31, 0.035, 0x2b2f36, {}, 28); f.position.set(sx * (half + 0.02), Y, 0); f.rotation.z = Math.PI / 2; g.add(f) }
+    let r = R0
+    for (let L = 0; L < 3; L++) {
+      r = R0 + tr * (1 + 2 * L)
+      const n = Math.max(3, Math.floor((half * 2 - 2 * tr) / (2 * tr))), pts = []
+      for (let k = 0; k <= n * 16; k++) { const u = k / (n * 16), a = u * n * Math.PI * 2 + L; pts.push([-half + tr + u * (half * 2 - 2 * tr) * (L % 2 ? -1 : 1) + (L % 2 ? half * 2 - 2 * tr : 0), Y + Math.cos(a) * r, Math.sin(a) * r]) }
+      g.add(tube(pts, tr, color, n * 24))
+    }
+    const end = [[half - tr, Y + r, 0], [half + 0.06, Y + r + 0.08, 0.2], [half + 0.1, 0.22, 0.45], [half + 0.12, tr + 0.01, 0.62]]
+    g.add(tube(end, tr, color, 30))
+    g.add(rod([half + 0.12, tr + 0.01, 0.62], [half + 0.13, tr + 0.01, 0.72], tr * 0.62, 0xd9822b))
+    return g
+  }
+  /** A wall outlet with a plug in, the wire run going up the wall; scorched when it's the problem. */
+  function outletWall(awg, scorched) {
+    const color = (WIRE[awg] || [0, 0xe03131])[1]
+    const g = new THREE.Group()
+    if (scorched) { const s = new THREE.Mesh(new THREE.CircleGeometry(0.3, 24), new THREE.MeshBasicMaterial({ color: 0x2b2b2b, transparent: true, opacity: 0.55 })); s.position.set(0, 0.42, -0.005); s.scale.y = 1.25; g.add(s) }
+    g.add(at(box(0.34, 0.46, 0.05, 0xf8f9fa, { th: 0.02 }), 0, 0.23, 0))
+    for (const y of [0.34, 0.13]) {
+      g.add(at(box(0.22, 0.14, 0.02, 0xe9ecef, { outline: false }), 0, y, 0.03))
+      for (const x of [-0.045, 0.045]) g.add(at(box(0.02, 0.06, 0.012, 0x212529, { outline: false }), x, y, 0.042))
+    }
+    g.add(at(box(0.13, 0.11, 0.09, 0x212529, { th: 0.02 }), 0, 0.34, 0.08))
+    g.add(tube([[0, 0.29, 0.1], [0.03, 0.0, 0.17], [0.06, -0.5, 0.22], [0.1, -1.0, 0.32]], 0.018, 0x212529, 30))
+    g.add(tube([[0, 0.46, 0.012], [0, 0.8, 0.012], [0, 1.2, 0.012]], 0.022, color, 12))
+    return g
+  }
+  /** One prop for a scene: sized wire and outlets read the size from the line said. */
+  function buildProp(p, sc) {
+    const awg = wireSizeIn(`${sc.spoken || ''} ${sc.headline || ''} ${(sc.items || []).join(' ')}`)
+    if (p.id === 'outlet' || (p.id === 'electrical_wire' && p.placement === 'on_wall')) return outletWall(awg, p.highlight === 'warn' || p.action === 'shake')
+    // A line comparing sizes ("mas maliit ang numero, mas makapal") shows #14, #12 and #10 side by side.
+    if (p.id === 'electrical_wire' && !awg && /numero|number|makapal|manipis|kapal|gauge|sizes?|laki/i.test(sc.spoken || '') && p.placement !== 'hands') {
+      const g = new THREE.Group(); [14, 12, 10].forEach((a, k) => { const r = wireReel(a); r.position.x = (k - 1) * 0.78; r.scale.setScalar(0.85); g.add(r) }); g.userData.lineup = true; return g
+    }
+    if (p.id === 'electrical_wire') return wireReel(awg)
+    return PROPS[p.id] ? PROPS[p.id]() : null
+  }
+  const wireLabel = (p, sc) => {
+    if (p.id === 'outlet' || (p.id === 'electrical_wire' && p.placement === 'on_wall')) return 'Saksakan'
+    if (p.id !== 'electrical_wire') return null
+    const awg = wireSizeIn(`${sc.spoken || ''} ${sc.headline || ''} ${(sc.items || []).join(' ')}`)
+    if (!awg && /numero|number|makapal|manipis|kapal|gauge|sizes?|laki/i.test(sc.spoken || '') && p.placement !== 'hands') return '#14 · #12 · #10'
+    return awg ? `THHN #${awg} · ${WIRE[awg][0]} mm²` : null
   }
   const makeProp = (id) => (PROPS[id] ? PROPS[id]() : null)
 
@@ -570,7 +641,72 @@ function toon3dStart() {
     if (SKIN.fill) fillLight.color.setHex(SKIN.fill[0])
     lamp.intensity = time === 'night' ? 1.1 : 0
     WINDOW.color.setHex(time === 'night' || time === 'sunset' ? 0xffd27a : 0x9fd6f5)
-    scene3.fog = SKIN.fog ? new THREE.Fog(SKIN.fog[0], SKIN.fog[1], SKIN.fog[2]) : time === 'night' ? new THREE.Fog(0x1a2a4a, 12, 40) : weather === 'storm' || weather === 'rain' ? new THREE.Fog(0x9aa5b1, 10, 38) : null
+    scene3.fog = SKIN.diorama ? null : SKIN.fog ? new THREE.Fog(SKIN.fog[0], SKIN.fog[1], SKIN.fog[2]) : time === 'night' ? new THREE.Fog(0x1a2a4a, 12, 40) : weather === 'storm' || weather === 'rain' ? new THREE.Fog(0x9aa5b1, 10, 38) : null
+  }
+
+  // ── Diorama skin: each set becomes a tiny world on a floating cut-away block ──
+  const TILE = { x0: -4.7, x1: 4.7, z0: -3.7, z1: 3.1 }
+  function dioramaize(g) {
+    g.updateMatrixWorld(true)
+    const bb = new THREE.Box3(), c = new THREE.Vector3(), s = new THREE.Vector3()
+    let topMat = null
+    for (const o of g.children.slice()) {
+      bb.setFromObject(o); if (bb.isEmpty()) continue
+      bb.getCenter(c); bb.getSize(s)
+      const flat = s.y < 0.06
+      // Ground discs, lawns and room floors: the block's top takes over (keeping the floor's look).
+      if (flat && Math.max(s.x, s.z) > 6) { if (!topMat && o.isMesh && o.geometry.type !== 'RingGeometry') topMat = o.material; g.remove(o); continue }
+      // Ceilings: cut away so we look in.
+      if (flat && c.y > 3) { g.remove(o); continue }
+      // Anything off the block (tree rings, far houses, the truck out back) goes.
+      if (c.x < TILE.x0 - 0.3 || c.x > TILE.x1 + 0.3 || c.z < TILE.z0 - 0.7 || c.z > TILE.z1 + 0.3 || c.y < -0.5) { g.remove(o); continue }
+      // Room side walls: as deep as the block.
+      if (o.isMesh && o.geometry.type === 'PlaneGeometry' && Math.abs(Math.abs(o.rotation.y) - Math.PI / 2) < 0.01) { o.scale.x = (TILE.z1 - TILE.z0) / 9; o.position.z = (TILE.z0 + TILE.z1) / 2 }
+    }
+    const bw = TILE.x1 - TILE.x0, bd = TILE.z1 - TILE.z0, cx = (TILE.x0 + TILE.x1) / 2, cz = (TILE.z0 + TILE.z1) / 2
+    const top = part(new THREE.BoxGeometry(bw, 0.18, bd), topMat || toon(SKIN.grass), { th: 0.04 }); top.position.set(cx, -0.09, cz); top.children[0].receiveShadow = true; g.add(top)
+    g.add(at(box(bw, 0.75, bd, 0x5a3a22, { th: 0.04 }), cx, -0.18 - 0.375, cz))
+    g.add(at(box(bw * 0.96, 0.55, bd * 0.96, 0x4f545e, { th: 0.04 }), cx, -0.93 - 0.275, cz))
+    // A few stones in the soil face.
+    for (let k = 0; k < 7; k++) g.add(at(ball(0.07 + rnd() * 0.07, 0xa39b8f, { th: 0.015 }, 8), TILE.x0 + 0.6 + rnd() * (bw - 1.2), -0.35 - rnd() * 0.4, TILE.z1 + 0.005))
+  }
+
+  // ── 3D numbers: the scene's number (THHN #12, 3.5 mm², 12.5, 5%) as chunky extruded type ──
+  const NUM_FONT = window.__numFont || null
+  /** The number a scene is about: shot.number if set ("none" = no number), else from the headline / items. */
+  function numberOf(sc, shot) {
+    if (!NUM_FONT || shot.number === 'none' || ['counter', 'myth_fact', 'title_card'].includes(shot.text) || sc.role === 'cta') return null
+    if (typeof shot.number === 'string' && shot.number.trim()) return { main: shot.number.trim().slice(0, 12), sub: null }
+    const srcs = [sc.headline, ...(sc.items || [])].map((x) => String(x || ''))
+    const unit = /\d+(?:[.,]\d+)?\s?(?:mm²|mm2|m²|m2|sqm|mm|cm|kg|kilos?|%|pcs|bags?|sako)(?![a-z])/i
+    const gauge = srcs.map((t) => /#\s?\d{1,2}\b/.exec(t)).find(Boolean)
+    const withUnit = srcs.map((t) => unit.exec(t)).find(Boolean)
+    if (gauge) return { main: gauge[0].replace(/\s/g, ''), sub: withUnit ? withUnit[0].replace(/mm2\b/i, 'mm²') : null }
+    if (withUnit) return { main: withUnit[0].replace(/mm2\b/i, 'mm²'), sub: null }
+    const bare = /(^|\s)(\d+(?:[.,]\d+)?)(?=\s|$)/.exec(srcs[0])
+    return bare ? { main: bare[2], sub: null } : null
+  }
+  /** Extruded text (bevelled, with a dark offset backing so it reads on any background). "²" is drawn as a small raised 2. */
+  function textMesh(str, size, color) {
+    const g = new THREE.Group(), bits = String(str).split('²')
+    let x = 0
+    const add = (txt, sz, dy) => {
+      const geo = new THREE.TextGeometry(txt, { font: NUM_FONT, size: sz, height: sz * 0.34, curveSegments: 5, bevelEnabled: true, bevelThickness: sz * 0.05, bevelSize: sz * 0.035, bevelSegments: 2 })
+      geo.computeBoundingBox()
+      const bx = geo.boundingBox, w = bx.max.x - bx.min.x
+      const m = new THREE.Mesh(geo, toon(color)); m.position.set(x - bx.min.x, dy, 0); m.castShadow = true
+      const back = new THREE.Mesh(geo, INK_SOLID); back.position.set(m.position.x + sz * 0.06, dy - sz * 0.07, -sz * 0.14)
+      g.add(back, m); x += w + sz * 0.1
+    }
+    bits.forEach((b, k) => { if (b) add(b, size, 0); if (k < bits.length - 1) add('2', size * 0.5, size * 0.52) })
+    g.children.forEach((c) => { c.position.x -= x / 2 })
+    return g
+  }
+  function numberObj(n) {
+    const g = new THREE.Group()
+    const main = textMesh(n.main, 0.62, SKIN.numberColor ?? 0xffbf1f); main.position.y = n.sub ? 0.5 : 0.08; g.add(main)
+    if (n.sub) { const s = textMesh(n.sub, 0.3, 0xffffff); s.position.y = 0.06; g.add(s) }
+    return g
   }
 
   // ── Locations ───────────────────────────────────────────────────────────
@@ -732,6 +868,7 @@ function toon3dStart() {
       }
       else if (kind === 'clock') { g.fillStyle = '#fff'; g.strokeStyle = ink; g.lineWidth = 14; g.beginPath(); g.arc(128, 128, 104, 0, Math.PI * 2); g.fill(); g.stroke(); for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; g.beginPath(); g.moveTo(128 + Math.cos(a) * 80, 128 + Math.sin(a) * 80); g.lineTo(128 + Math.cos(a) * 94, 128 + Math.sin(a) * 94); g.stroke() } }
       else if (kind === 'bolt') { g.fillStyle = '#ffe066'; g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); g.moveTo(150, 0); g.lineTo(80, 130); g.lineTo(130, 130); g.lineTo(90, 256); g.lineTo(190, 100); g.lineTo(138, 100); g.lineTo(180, 0); g.closePath(); g.fill(); g.stroke() }
+      else if (kind === 'smoke') { const gr = g.createRadialGradient(128, 128, 10, 128, 128, 120); gr.addColorStop(0, 'rgba(70,72,78,.9)'); gr.addColorStop(0.6, 'rgba(95,98,105,.55)'); gr.addColorStop(1, 'rgba(110,112,118,0)'); g.fillStyle = gr; g.fillRect(0, 0, 256, 256) }
       else if (kind === 'dust') { const gr = g.createRadialGradient(128, 128, 10, 128, 128, 120); gr.addColorStop(0, 'rgba(230,220,200,.95)'); gr.addColorStop(1, 'rgba(230,220,200,0)'); g.fillStyle = gr; g.fillRect(0, 0, 256, 256) }
       else if (kind === 'glow') { const gr = g.createRadialGradient(128, 128, 10, 128, 128, 128); gr.addColorStop(0, 'rgba(255,240,170,.9)'); gr.addColorStop(1, 'rgba(255,240,170,0)'); g.fillStyle = gr; g.fillRect(0, 0, 256, 256) }
       else if (kind === 'heat') { g.strokeStyle = 'rgba(255,140,60,.9)'; g.lineWidth = 14; for (let k = 0; k < 3; k++) { g.beginPath(); for (let y = 230; y > 20; y -= 10) g.lineTo(70 + k * 58 + Math.sin(y / 22) * 14, y); g.stroke() } }
@@ -764,6 +901,11 @@ function toon3dStart() {
       case 'sparkle': {
         const st = many(7, () => iconSprite('star', 0.35))
         return { obj: g, update: (t) => st.forEach((s, i) => { const a = i * 0.9 + t * 0.8; s.position.set(F.x + Math.cos(a) * 0.9, 0.9 + Math.sin(i * 1.7 + t * 2) * 0.6 + 0.4, F.z + Math.sin(a) * 0.5 + 0.3); const p = (Math.sin(t * 6 + i * 2) + 1) / 2; s.scale.setScalar(0.12 + p * 0.3) }) }
+      }
+      case 'smoke': {
+        const S = ctx.smokeAt || ctx.markAt
+        const ps = many(9, () => iconSprite('smoke', 0.5))
+        return { obj: g, update: (t) => ps.forEach((s, i) => { const k = ((t * 0.45 + i / 9) % 1); s.position.set(S.x + Math.sin(i * 2.1 + t * 1.3) * (0.08 + k * 0.35), S.y + k * 1.6, S.z + 0.1); s.scale.setScalar(0.3 + k * 1.1); s.material.opacity = (1 - k) * 0.85 }) }
       }
       case 'dust': {
         const ps = many(6, () => iconSprite('dust', 0.6))
@@ -846,6 +988,7 @@ function toon3dStart() {
     const g = new THREE.Group(); g.visible = false
     const loc = LOCATION[shot.location] ? shot.location : 'store_front'
     const anchors = LOCATION[loc](g) || {}
+    if (SKIN.diorama) dioramaize(g)
 
     // Cast: positions, no two on the same spot.
     const taken = []
@@ -867,7 +1010,7 @@ function toon3dStart() {
     const items = [], tags = [], effects = []
     const placed = []
     ;(shot.props || []).slice(0, 5).forEach((p, n) => {
-      const obj = makeProp(p.id); if (!obj) return
+      const obj = buildProp(p, sc); if (!obj) return
       const holder = new THREE.Group(); holder.add(obj)
       let parent = g
       const it = { p, obj, holder, delay: 0.15 + n * 0.14, kids: obj.children.slice() }
@@ -876,7 +1019,7 @@ function toon3dStart() {
         if (f) {
           parent = f.fig; obj.scale.setScalar(0.5)
           if (p.id === 'hammer' || p.id === 'paint_roller' || p.id === 'phone' || p.id === 'shovel') { f.fig.userData.limbs.armR.end.add(holder); parent = null; holder.rotation.x = Math.PI; obj.scale.setScalar(0.7) }
-          else holder.position.set(0, 0.95, 0.32)
+          else { holder.position.set(0, 0.95, 0.32); if (p.id === 'electrical_wire') { obj.scale.setScalar(0.72); holder.position.set(0, 0.78, 0.38) } }
         } else holder.position.set(...nextSpot().flatMap((v, k) => (k === 0 ? [v, 0] : [v])))
       } else if (p.placement === 'pedestal') {
         const ped = group(at(cyl(0.85, 0.95, 0.3, 0xffffff, { th: 0.03 }, 32), 0, 0.15, 0), at(cyl(0.96, 0.96, 0.06, 0xe63946, { th: 0.02 }, 32), 0, 0.05, 0))
@@ -885,12 +1028,13 @@ function toon3dStart() {
         holder.position.set(x, 0, 0.45)
       } else if (p.placement === 'on_roof' && anchors.roof) {
         holder.position.set(anchors.roof.x + (n % 2) * 0.6, anchors.roof.y, anchors.roof.z + 0.3); holder.rotation.x = -0.25
-      } else if (p.placement === 'on_wall') {
-        const [x] = nextSpot(); holder.position.set(x, 1.0, (anchors.wall ?? -2) + 0.25)
+      } else if (p.placement === 'on_wall' || p.id === 'outlet') {
+        // A wall section stands on the floor at the wall; outlets and fixtures hang on it.
+        const [x] = nextSpot(); holder.position.set(x, p.id === 'wall' ? 0 : p.id === 'outlet' || p.id === 'electrical_wire' ? 1.05 : 1.0, (anchors.wall ?? -2) + (p.id === 'wall' ? 0.1 : 0.25))
       } else if (p.placement === 'stack') {
         const [x, z] = nextSpot(); holder.position.set(x, 0, z)
         const bb = new THREE.Box3().setFromObject(obj), h = bb.max.y - bb.min.y
-        for (let k = 1; k < 3; k++) { const c = makeProp(p.id); c.position.y = h * k; c.rotation.y = k * 0.2; holder.add(c) }
+        for (let k = 1; k < 3; k++) { const c = buildProp(p, sc); c.position.y = h * k; c.rotation.y = k * 0.2; holder.add(c) }
       } else {
         const [x, z] = nextSpot(); holder.position.set(x, 0, z)
       }
@@ -901,12 +1045,13 @@ function toon3dStart() {
       if (parent === g) placed.push(holder)
       // Name tag above it (not for objects in hands).
       // noLabel: post-image stills (the designer adds its own text).
-      const label = p.noLabel ? null : p.label || (p.id === data.product?.prop && data.product?.name && p.highlight !== 'warn' ? data.product.name : LABELS[p.id])
+      const label = p.noLabel ? null : p.label || wireLabel(p, sc) || (p.id === data.product?.prop && data.product?.name && p.highlight !== 'warn' ? data.product.name : LABELS[p.id])
       if (label && parent === g && (sc.role !== 'cta' || p.label)) {
         const bb = new THREE.Box3().setFromObject(holder)
         const kind = p.highlight === 'warn' ? 'warn' : p.highlight === 'ok' ? 'ok' : null
         const tag = tagSprite(String(label).slice(0, 24), kind)
-        let y = bb.max.y + 0.15
+        // Outlets: just above the plate (the wire run up the wall would put it far too high).
+        let y = p.id === 'outlet' || (p.id === 'electrical_wire' && p.placement === 'on_wall') ? holder.position.y + 0.62 : bb.max.y + 0.15
         for (const o of tags) if (Math.abs(o.x - holder.position.x) < 1.3 && Math.abs(o.y - y) < 0.5) y = o.y + 0.55
         tags.push({ x: holder.position.x, y, tag, delay: it.delay + 0.4 })
         tag.position.set(holder.position.x, y, holder.position.z); g.add(tag)
@@ -922,11 +1067,33 @@ function toon3dStart() {
 
     // Passers-by outdoors.
     const extras = []
-    if (!anchors.interior && loc !== 'roof_top' && loc !== 'old_times') {
+    if (!SKIN.diorama && !anchors.interior && loc !== 'roof_top' && loc !== 'old_times') {
       for (let e = 0; e < (loc === 'store_front' || loc === 'barangay_street' ? 2 : 1); e++) {
         const f = figure('extra', EXTRA_LOOKS[(i * 2 + e) % EXTRA_LOOKS.length]); f.scale.setScalar(0.92); g.add(f)
         extras.push({ fig: f, z: -2.6 - e * 1.5, dir: (i + e) % 2 ? 1 : -1, speed: 0.9 + e * 0.25, action: e % 2 ? 'carry' : 'walk_in' })
       }
+    }
+
+    // The scene's number in 3D, beside the subject (away from the first person), on the ground or at chest height in close shots.
+    let number = null
+    const num = numberOf(sc, shot)
+    // (Toon close-ups are filled by a face: the speech bubble already says the number.)
+    if (num && !(!SKIN.diorama && ['close_up', 'extreme_close_up', 'over_shoulder'].includes(shot.size))) {
+      const obj = numberObj(num), close = ['close_up', 'extreme_close_up', 'over_shoulder'].includes(shot.size)
+      const ref = figs[0] ? figs[0].home : (items.find((it) => it.holder.parent === g)?.holder.position ?? new THREE.Vector3(0, 0, 0))
+      const away = figs[0] ? (figs[0].home.x <= 0 ? 1 : -1) : 1
+      const sc_ = SKIN.diorama ? (close ? 0.45 : shot.size === 'wide' || shot.size === 'high_angle' ? 1.9 : 1.5) : shot.size === 'wide' || shot.size === 'high_angle' ? 1.0 : 0.72
+      obj.scale.setScalar(sc_)
+      // The first free spot beside the subject (not on a prop or a person).
+      const occupied = [...figs.map((f) => f.home), ...items.filter((it) => it.holder.parent === g).map((it) => it.holder.position)]
+      const step = close ? 0.62 : SKIN.diorama ? 1.85 : 1.3, z = (ref.z ?? 0) + (close ? 0.45 : SKIN.diorama ? 0.7 : 0.2)
+      const xs = [away, -away, away * 1.6, -away * 1.6].map((k) => ref.x + k * step)
+      const x = xs.find((cx) => occupied.every((o) => Math.abs(o.x - cx) > (close ? 0.45 : 0.95) || Math.abs(o.z - z) > 1.2)) ?? xs[0]
+      obj.position.set(x, close ? 1.0 : 0.02, z)
+      g.add(obj); number = { obj, home: obj.position.clone() }; placed.push(obj)
+      // Item pills that only repeat the number go (it's on screen already).
+      const said = `${num.main} ${num.sub || ''}`.toLowerCase().replace(/\s+/g, '')
+      if (sc.items) sc.items = sc.items.filter((x) => { const t = String(x).toLowerCase().replace(/\s+/g, '').replace('mm2', 'mm²'); return !t || !said.includes(t) })
     }
 
     // Who the shot is about, and how wide it must be to fit.
@@ -936,14 +1103,24 @@ function toon3dStart() {
     const span = [Infinity, -Infinity]
     figs.forEach((f) => { span[0] = Math.min(span[0], f.home.x - 0.5); span[1] = Math.max(span[1], f.home.x + 0.5) })
     placed.forEach((h) => { const b = new THREE.Box3().setFromObject(h); if (isFinite(b.min.x) && b.max.y < 6) { span[0] = Math.min(span[0], b.min.x); span[1] = Math.max(span[1], b.max.x) } })
+    // The 3D number needs breathing room (it stands nearer the camera than the set).
+    if (number) { const b = new THREE.Box3().setFromObject(number.obj); span[0] = Math.min(span[0], b.min.x - 0.6); span[1] = Math.max(span[1], b.max.x + 0.6) }
     if (!isFinite(span[0])) { span[0] = -1; span[1] = 1 }
     const centre = (span[0] + span[1]) / 2
-    const subject = speaker ? speaker.home : pointer && hero ? pointer.home.clone().lerp(hero.holder.position, 0.5) : hero && !figs.length ? hero.holder.position : figs[0] ? figs[0].home : new THREE.Vector3(centre, 0, 0)
+    // No people: the shot is about its first object (an outlet on the wall, a reel on the bench).
+    const lead = !figs.length && !hero ? items.find((it) => it.holder.parent === g && it.p.id !== 'wall') : null
+    const subject = speaker ? speaker.home : pointer && hero ? pointer.home.clone().lerp(hero.holder.position, 0.5) : hero && !figs.length ? hero.holder.position : lead ? lead.holder.position : figs[0] ? figs[0].home : new THREE.Vector3(centre, 0, 0)
+    const subjectBox = !figs.length && (hero || lead) ? new THREE.Box3().setFromObject((hero || lead).holder) : null
     const focus = new THREE.Vector3(['close_up', 'extreme_close_up', 'over_shoulder'].includes(shot.size) ? subject.x : centre, 0, subject.z ?? 0)
     const need = Math.max(4.4, ((span[1] - span[0]) / 2 + 0.4) / (Math.tan((21 * Math.PI) / 180) * (W / H)))
     const markAt = hero ? hero.holder.position.clone().setY(new THREE.Box3().setFromObject(hero.holder).max.y) : new THREE.Vector3(focus.x, 1.6, focus.z)
+    // Where smoke comes from: an outlet / wire on the wall, else the marked object.
+    const smoker = items.find((it) => it.p.id === 'outlet' || (it.p.id === 'electrical_wire' && it.p.placement === 'on_wall'))
+    const smokeAt = smoker ? smoker.holder.position.clone().add(new THREE.Vector3(0, 0.45, 0.15)) : markAt
+    // Lines about smoke or fire near wiring get smoke even if the storyboard forgot it.
+    if (smoker && /usok|umusok|smoke|sunog|nasunog|apoy|spark/i.test(sc.spoken || '') && !(shot.effects || []).includes('smoke')) shot.effects = [...(shot.effects || []), 'smoke']
     const ctxFx = {
-      focus, markAt,
+      focus, markAt, smokeAt,
       headOf: (k) => (figs[k] ? figs[k].home.clone().setY(1.75) : new THREE.Vector3(focus.x, 1.8, focus.z)),
       flash: (v) => { flashBoost = Math.max(flashBoost, v) },
     }
@@ -957,14 +1134,52 @@ function toon3dStart() {
     // Over the shoulder: who we look past (A) and who they face (B).
     const shoulderA = shot.size === 'over_shoulder' && figs.length > 1 ? (figs.find((f) => f !== speaker) || figs[0]) : null
     const shoulderB = shoulderA ? (speaker && speaker !== shoulderA ? speaker : figs.find((f) => f !== shoulderA)) : null
-    return { g, sc, i, shot, figs, items, tags, extras, fx, anchors, focus, need, speaker, shoulderA, shoulderB, sepia: loc === 'old_times', speed: fx.some((e) => e.overlay === 'speed') }
+    return { g, sc, i, shot, figs, items, tags, extras, fx, anchors, focus, need, speaker, subjectBox, number, shoulderA, shoulderB, sepia: loc === 'old_times', speed: fx.some((e) => e.overlay === 'speed') }
   })
   let flashBoost = 0
 
   // ── Camera: shot size × move ────────────────────────────────────────────
   const camera = new THREE.PerspectiveCamera(42, W / H, 0.1, 160)
   const BASE_FOV = 42
+  /** Diorama: a long lens from a high three-quarter view, the whole little world or a part of it. */
+  function dioramaCamera(set, local, dur) {
+    const { shot, focus: F, figs, speaker, i } = set
+    const e = ease(clamp(local / dur)), side = i % 2 ? -1 : 1
+    const who = speaker || figs[0]
+    let yaw = side * 0.5, el = 0.5, r = 5.4, look = new THREE.Vector3(0, 0.3, -0.3)
+    const b = set.subjectBox
+    switch (shot.size) {
+      case 'close_up': case 'over_shoulder':
+        if (who) { r = 1.45; look = who.home.clone().setY(1.25) } else if (b) { r = Math.max(0.9, (b.max.x - b.min.x) * 1.3); look = b.getCenter(new THREE.Vector3()) }
+        el = 0.32; break
+      case 'extreme_close_up':
+        if (b && !who) { r = Math.max(0.7, (b.max.x - b.min.x) * 0.9); look = b.getCenter(new THREE.Vector3()) } else if (who) { r = 0.95; look = who.home.clone().setY(1.45) }
+        el = 0.28; break
+      case 'medium': r = Math.max(3.0, set.need * 0.55); look = new THREE.Vector3(F.x * 0.8, 0.6, F.z * 0.6 - 0.3); el = 0.6; break
+      case 'low_angle': r = 3.2; look = new THREE.Vector3(F.x * 0.8, 1.2, F.z * 0.6); el = 0.16; break
+      case 'high_angle': r = 5.6; el = 0.8; break
+      case 'top_down': r = 5.6; el = 1.35; break
+    }
+    switch (shot.move) {
+      case 'push_in': case 'dolly_zoom': r *= lerp(1.15, 0.85, e); break
+      case 'pull_out': r *= lerp(0.82, 1.15, e); break
+      case 'orbit_left': yaw += lerp(0.45, -0.45, e); break
+      case 'orbit_right': yaw += lerp(-0.45, 0.45, e); break
+      case 'pan_left': look.x += lerp(0.9, -0.9, e); break
+      case 'pan_right': look.x += lerp(-0.9, 0.9, e); break
+      case 'crane_up': el += lerp(-0.18, 0.22, e); break
+      case 'crane_down': el += lerp(0.3, 0, e); break
+      case 'tracking': { const w = figs.find((f) => f.fig.userData.moving); if (w) look.x = w.fig.position.x; break }
+    }
+    const fov = 26, dist = r / (Math.tan((fov / 2) * Math.PI / 180) * (W / H))
+    let cx = look.x + Math.sin(yaw) * Math.cos(el) * dist, cy = look.y + Math.sin(el) * dist, cz = look.z + Math.cos(yaw) * Math.cos(el) * dist
+    if (shot.move === 'handheld') { cx += Math.sin(local * 1.7) * 0.05 * r; cy += Math.sin(local * 2.3) * 0.03 * r }
+    camera.up.set(0, 1, 0)
+    if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix() }
+    camera.position.set(cx, cy, cz); camera.lookAt(look); camera.updateMatrixWorld(true)
+  }
   function cameraFor(set, local, dur) {
+    if (SKIN.diorama) return dioramaCamera(set, local, dur)
     const { shot, focus: F, need, figs, speaker, i } = set
     const k = clamp(local / dur), e = ease(k)
     let dist, y, lookY, fov = BASE_FOV
@@ -980,7 +1195,12 @@ function toon3dStart() {
       default: dist = Math.max(4.2, need * 0.95); y = 1.9; lookY = 1.9
     }
     // A close shot of an object (no people) frames the object, lower.
-    if ((shot.size === 'close_up' || shot.size === 'extreme_close_up') && !figs.length) { y = 1.1; lookY = 0.8 }
+    if ((shot.size === 'close_up' || shot.size === 'extreme_close_up') && !figs.length) {
+      // Frame the object itself: look at its middle, from a little above, as close as its size allows.
+      const b = set.subjectBox
+      if (b && isFinite(b.min.y)) { const mid = (b.min.y + b.max.y) / 2, sz = Math.max(b.max.x - b.min.x, (b.max.y - b.min.y) * 0.75, 0.4); lookY = mid; y = mid + 0.35; dist = Math.max(1.3, sz * (shot.size === 'extreme_close_up' ? 2.0 : 2.8)) }
+      else { y = 1.1; lookY = 0.8 }
+    }
     let panX = 0, dy = 0
     switch (shot.move) {
       case 'push_in': dist *= lerp(1.18, 0.82, e); break
@@ -1019,6 +1239,9 @@ function toon3dStart() {
     camera.position.set(cx, cy, cz)
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix() }
     camera.lookAt(lx, lookY, lz)
+    // Bubbles and labels project 3D points this frame: the camera matrices must be current
+    // (otherwise they use the last frame's camera — a frame late, and wrong right after a cut).
+    camera.updateMatrixWorld(true)
   }
 
   // ── 2D overlay ──────────────────────────────────────────────────────────
@@ -1078,8 +1301,12 @@ function toon3dStart() {
       o.quote = el('div', 'quote', `<div class="q">“${esc(shot.textDetail || sc.headline)}”</div>${who ? `<div class="by">— ${esc(who)}</div>` : ''}`); box_.appendChild(o.quote)
     }
     // A stamp would sit on top of a card, so cards win.
-    if (sc.stamp && !['title_card', 'counter', 'myth_fact', 'quote_card'].includes(shot.text)) { o.stamp = el('div', 'stamp', esc(sc.stamp)); box_.appendChild(o.stamp) }
-    if (sc.items?.length) { o.items = el('div', 'items'); o.itemEls = sc.items.slice(0, 3).map((it, n) => { const c = el('div', 'item', `<b>${n + 1}</b>${esc(it)}`); o.items.appendChild(c); return c }); box_.appendChild(o.items) }
+    // Text that never covers other text: with a speech bubble (anywhere up top) the items go to the
+    // bottom, under a top card they go mid-screen; a stamp moves off the items / bubble.
+    const topCard = ['title_card', 'counter', 'myth_fact', 'quote_card'].includes(shot.text)
+    const itemsZone = !sc.items?.length ? null : shot.text === 'speech_bubble' ? 'low' : topCard ? 'mid' : 'top'
+    if (sc.stamp && !topCard) { o.stamp = el('div', 'stamp' + (shot.text === 'speech_bubble' ? ' low' : itemsZone === 'top' ? ' aside' : ''), esc(sc.stamp)); box_.appendChild(o.stamp) }
+    if (sc.items?.length) { o.items = el('div', 'items ' + itemsZone); o.itemEls = sc.items.slice(0, 3).map((it, n) => { const c = el('div', 'item', `<b>${n + 1}</b>${esc(it)}`); o.items.appendChild(c); return c }); box_.appendChild(o.items) }
     if (sc.role === 'product' && data.product?.imageUrl) { o.photo = el('div', 'photo', `<img src="${esc(data.product.imageUrl)}" crossorigin="anonymous" alt="">`); box_.appendChild(o.photo) }
     if (sc.role === 'cta' && data.cta) { o.cta = el('div', 'cta', data.cta.phone ? `<div class="site">☎ ${esc(data.cta.phone)}</div><div class="phone">${esc(data.cta.site || '')}</div>` : `<div class="site">${esc(data.cta.site || '')}</div>`); box_.appendChild(o.cta) }
     return o
@@ -1151,11 +1378,17 @@ function toon3dStart() {
       h.scale.setScalar(s)
     })
     set.fx.forEach((e) => e.update(local, dur))
+    if (set.number) {
+      // Drops in with a bounce, then floats gently, turned toward the camera.
+      const n = set.number, k = clamp((local - 0.3) / 0.6)
+      n.obj.visible = local > 0.3
+      n.obj.position.copy(n.home); n.obj.position.y += (1 - back(k)) * 2.2 + (k >= 1 ? Math.sin(local * 2.2) * 0.04 : 0)
+    }
 
     cameraFor(set, local, dur)
     // Tags draw on top of everything, so one right next to the camera would fill the frame: fade it out.
     set.tags.forEach((tg) => {
-      const p = back((local - tg.delay) / 0.4), ts = set.need / 4.6 * (['close_up', 'extreme_close_up'].includes(shot.size) ? 0.6 : 1) * (set.anchors.interior ? 0.6 : 1)
+      const p = back((local - tg.delay) / 0.4), ts = SKIN.diorama ? clamp(camera.position.distanceTo(tg.tag.position) / 15, 0.35, 2.2) : set.need / 4.6 * (['close_up', 'extreme_close_up'].includes(shot.size) ? 0.6 : 1) * (set.anchors.interior ? 0.6 : 1)
       const near = clamp((camera.position.distanceTo(tg.tag.position) - 2.0) / 1.5)
       tg.tag.visible = near > 0.02
       tg.tag.material.opacity = clamp(p * 1.5) * near
@@ -1175,9 +1408,12 @@ function toon3dStart() {
     if (o.bubble) {
       const who = set.speaker || set.figs[0]
       const p = who ? who.fig.position : set.focus
-      tmpP.set(p.x, 2.35, p.z).project(camera)
-      // Above the speaker's head, but never under the logo or off the top (close-ups put the head high).
-      const sx = clamp((tmpP.x + 1) / 2 * W, 330, W - 330), sy = clamp((1 - tmpP.y) / 2 * H, 640, 1180)
+      // The bubble's tail sits just above the head, whatever the camera angle (looking down squeezes the two together).
+      tmpP.set(p.x, 1.85, p.z).project(camera); const headTop = (1 - tmpP.y) / 2 * H
+      tmpP.set(p.x, 2.35, p.z).project(camera); tmpP.y = Math.max(tmpP.y, 1 - 2 * (headTop - 70) / H)
+      // Above the speaker's head, fully on screen (its own width), never under the logo, clear of the items below.
+      const bw = o.bubble.offsetWidth || 600, bh = o.bubble.offsetHeight || 260
+      const sx = clamp((tmpP.x + 1) / 2 * W, bw / 2 + 28, W - bw / 2 - 28), sy = clamp((1 - tmpP.y) / 2 * H, Math.max(640, 230 + bh), o.items ? 1560 : 1180)
       o.bubble.style.left = sx + 'px'; o.bubble.style.top = sy + 'px'
       const pop = back(local / 0.3); o.bubble.style.transform = `translate(-50%, -100%) scale(${Math.max(0.001, pop)})`
       const shown = Math.ceil(clamp(local / speakEnd) * o.bubbleWords.length + 0.5)
@@ -1239,7 +1475,11 @@ function toon3dStart() {
 ;(function () {
   const font = (window.SKIN && window.SKIN.font) || 'Baloo 2'
   const extra = (window.SKIN && window.SKIN.captionFont) ? [document.fonts.load(`400 100px "${window.SKIN.captionFont}"`)] : []
-  Promise.all([document.fonts.load(`800 100px "${font}"`), document.fonts.load(`600 100px "${font}"`), ...extra])
+  // The 3D numbers' typeface (skipped quietly if it can't load: the reel still renders).
+  const numFont = THREE.FontLoader
+    ? fetch('https://cdn.jsdelivr.net/npm/three@0.147.0/examples/fonts/helvetiker_bold.typeface.json').then((r) => r.json()).then((j) => { window.__numFont = new THREE.FontLoader().parse(j) }).catch(() => {})
+    : Promise.resolve()
+  Promise.all([document.fonts.load(`800 100px "${font}"`), document.fonts.load(`600 100px "${font}"`), numFont, ...extra])
     .catch(() => {})
     .then(() => toon3dStart())
 })()
