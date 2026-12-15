@@ -266,11 +266,12 @@ window.STYLE = {
       const logo = el('img', 'logo'); logo.src = data.logoUrl; logo.style.filter = 'brightness(0) saturate(100%) invert(14%) sepia(23%) saturate(1500%) hue-rotate(190deg)'
       animate(logo, ['fadeIn', .5, at(0.03)]); s.append(logo)
       s.append(sketch(ctx, '<rect class="d" x="10" y="10" width="580" height="250" rx="26"/>', { left: 240, top: 180, w: 600, view: '0 0 600 270', at: at(0.03), dur: 0.7, color: '#1E2A44', width: 7 }))
-      const hl = written(ctx, scene.headline || 'Order online', { left: 80, top: 560, w: 920, h: 240, max: 150, at: at(0.14), budget: ctx.dur * 0.2 })
-      const site = written(ctx, data.cta.site, { left: 90, top: 860, w: 900, h: 140, max: 110, at: at(0.3), color: '#2B59C3', budget: 0.9 })
+      const hl = written(ctx, scene.headline || 'Tawag o text lang!', { left: 80, top: 560, w: 920, h: 240, max: 150, at: at(0.14), budget: ctx.dur * 0.2 })
+      const cl = ctaLines(data, '☎ ')
+      const site = written(ctx, cl.main, { left: 90, top: 860, w: 900, h: 140, max: 110, at: at(0.3), color: '#2B59C3', budget: 0.9 })
       const ul = follow(sketch(ctx, '<path class="d" d="M10 26 C 250 8, 520 40, 840 14"/>', { left: 90, top: 1000, w: 850, view: '0 0 850 44', at: at(0.3) + 1, dur: 0.4 }), site, 6)
       s.append(hl, site, ul)
-      if (data.cta.phone) s.append(written(ctx, '☎ ' + data.cta.phone, { left: 90, top: 1110, w: 900, h: 110, max: 72, light: true, at: at(0.45), budget: 1 }))
+      if (cl.second) s.append(written(ctx, cl.second, { left: 90, top: 1110, w: 900, h: 110, max: 72, light: true, at: at(0.45), budget: 1 }))
       const st = written(ctx, scene.stamp || 'Order na!', { left: 300, top: 1390, w: 480, h: 150, max: 120, at: at(0.6), color: '#D64545', budget: 0.8 })
       const box = sketch(ctx, '<rect class="d" x="10" y="10" width="600" height="190" rx="18" transform="rotate(-2 310 105)"/><path class="d" d="M -160 60 C -110 40, -70 60, -20 95 M -20 95 L -70 98 M -20 95 L -45 52"/>',
         { left: 230, top: 1360, w: 620, view: '0 0 620 210', color: '#D64545', width: 8, at: at(0.6) + 0.7, dur: 0.8 })

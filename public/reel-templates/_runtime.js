@@ -19,7 +19,7 @@
       { role: 'hook', start: 0, end: 2.23, headline: 'Magpapatayo ka ba?', spoken: '' },
       { role: 'product', start: 2.23, end: 4.9, headline: 'Semento?', stamp: 'Matibay!', spoken: '' },
       { role: 'proof', start: 4.9, end: 10.53, headline: 'Ready stock', sub: 'SYD Construction Supplies', items: ['By the bag', 'Bulk'], spoken: '' },
-      { role: 'cta', start: 10.53, end: 14.8, headline: 'Order online', stamp: 'Order na!', spoken: '' },
+      { role: 'cta', start: 10.53, end: 14.8, headline: 'Tawag o text lang!', stamp: 'Order na!', spoken: '' },
     ],
     product: { name: 'Cement 40kg', imageUrl: null, prop: 'cement_bag' },
     cta: { site: 'sydconstruct.com', phone: '+63 945 801 3640' },
@@ -39,6 +39,13 @@
     product: { name: 'Cyclone Wire 6ft', imageUrl: null, prop: 'cyclone_wire' },
     cta: { site: 'sydconstruct.com', phone: '+63 945 801 3640' },
     logoUrl: '../syd-logo.svg',
+  }
+
+  // End cards: calling or texting the store is the main call to action, the
+  // website the second line (customers trust a call more than the online quote).
+  window.ctaLines = function (data, icon) {
+    const c = data.cta || {}
+    return c.phone ? { main: (icon || '') + c.phone, second: c.site || null } : { main: c.site || '', second: null }
   }
 
   function readData() {

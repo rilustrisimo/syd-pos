@@ -98,8 +98,9 @@ Write like a filmmaker, not an ad copywriter:
   voice costs a scarce narration request.
 - Mention SYD once or twice, naturally (the narrator can say Boss J of SYD
   helped; Boss J speaks only if Boss J is the speaking character), and end
-  with a soft call to action: sydconstruct.com or calling the store ("nasa
-  screen ang number") — never read out a phone number.
+  with a soft call to action to call or text the store first ("tawag o
+  text lang, nasa screen ang number"), sydconstruct.com only as a second
+  option — never read out a phone number.
 - Never invent prices, discounts, delivery promises, dates, history or
   technical figures beyond the FACTS given. If there are no facts, stay
   general and true.
@@ -246,8 +247,9 @@ Rules:
   that sets up "the N layers/steps", (3) for each part IN ORDER: a line that
   starts with the unit and number ("Layer 1:", "Step 2:" — or the language's
   natural equivalent) and names the part, and optionally one short line on
-  WHY it matters, (4) a recap line, (5) a soft CTA: sydconstruct.com or call
-  the store ("nasa screen ang number") — never read out a phone number.
+  WHY it matters, (4) a recap line, (5) a soft CTA: call or text the
+  store first ("nasa screen ang number"), sydconstruct.com only as a second
+  option — never read out a phone number.
 - Cast: ONE cast member with 2–4 short lines in total (a reaction to
   the problem, a tip, the thumbs-up at the end). The narrator carries it.
 - Short, punchy, spoken sentences (max 14 words). Concrete, true, practical.

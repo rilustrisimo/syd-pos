@@ -160,11 +160,12 @@ window.STYLE = {
       const { el, animate, at, data } = ctx
       const s = el('section'); s.append(dots('rgba(17,17,17,.15)', 'var(--blue)'))
       const badge = el('div', 'badge'); const logo = el('img'); logo.src = data.logoUrl; badge.append(logo); animate(badge, ['boing', .5, at(0.03), 'ease-out']); s.append(badge)
-      const head = el('div', 'bang', scene.headline || 'Order online'); Object.assign(head.style, { position: 'absolute', left: '80px', top: '640px', color: '#fff', textAlign: 'center', textShadow: '10px 10px 0 #111' })
+      const head = el('div', 'bang', scene.headline || 'Tawag o text lang!'); Object.assign(head.style, { position: 'absolute', left: '80px', top: '640px', color: '#fff', textAlign: 'center', textShadow: '10px 10px 0 #111' })
       animate(head, ['boing', .5, at(0.12), 'ease-out']); ctx.fit(head, { w: 920, h: 260, max: 190, min: 80 }); s.append(head)
-      const bub = el('div', 'bubble inter', data.cta.site); Object.assign(bub.style, { left: '110px', top: '940px', width: '860px', fontSize: '84px', padding: '44px 30px', borderRadius: '90px' })
+      const cl = ctaLines(data, '📞 ')
+      const bub = el('div', 'bubble inter', cl.main); Object.assign(bub.style, { left: '110px', top: '940px', width: '860px', fontSize: '72px', whiteSpace: 'nowrap', padding: '44px 30px', borderRadius: '90px' })
       animate(bub, ['boing', .5, at(0.25), 'ease-out']); s.append(bub)
-      if (data.cta.phone) { const ph = el('div', 'caption inter', '📞 ' + data.cta.phone); Object.assign(ph.style, { left: '200px', top: '1250px', fontSize: '60px', background: '#fff' }); animate(ph, ['slideL', .45, at(0.42)]); s.append(ph) }
+      if (cl.second) { const ph = el('div', 'caption inter', cl.second); Object.assign(ph.style, { left: '200px', top: '1250px', fontSize: '60px', background: '#fff' }); animate(ph, ['slideL', .45, at(0.42)]); s.append(ph) }
       const st = burst(ctx, scene.stamp || 'Order na!', { left: 290, top: 1370, size: 500, at: at(0.52), fill: '#EE4266', fontMax: 120 })
       st.style.animation += `, wobble 1s ease-in-out ${(at(0.52) + .5).toFixed(3)}s infinite both`
       if (scene.character) s.append(ctx.cast(scene, { left: 50, top: 1390, w: 250, h: 380 }, { at: at(0.45), props: [], flip: false }))

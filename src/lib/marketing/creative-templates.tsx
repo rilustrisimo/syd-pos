@@ -7,6 +7,7 @@
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { STORE_CALL_NUMBER } from '@/lib/marketing/brand'
 
 export type CreativeTemplate = 'new-arrival' | 'promo' | 'spotlight'
 
@@ -70,7 +71,7 @@ async function newArrivalTemplate({ photoUrl, productName, price }: CreativeData
             {formatPrice(price)}
           </div>
         )}
-        <div style={{ display: 'flex', color: '#94a3b8', fontSize: 24 }}>Visit us or order online at sydconstruct.com</div>
+        <div style={{ display: 'flex', color: '#94a3b8', fontSize: 24 }}>Call or text {STORE_CALL_NUMBER} · sydconstruct.com</div>
       </div>
     </div>
   )
@@ -102,7 +103,7 @@ async function promoTemplate({ photoUrl, productName, price, notes, script }: Cr
             {formatPrice(price)}
           </div>
         )}
-        <div style={{ display: 'flex', color: '#94a3b8', fontSize: 24 }}>Message us to order — sydconstruct.com</div>
+        <div style={{ display: 'flex', color: '#94a3b8', fontSize: 24 }}>Call or text to order: {STORE_CALL_NUMBER} · sydconstruct.com</div>
       </div>
     </div>
   )

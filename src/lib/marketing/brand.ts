@@ -8,7 +8,10 @@ import type { ContentAudience } from '@/hooks/useContentIdeas'
 // The number shown on creatives (Canva CTA strip, reel end card) — the
 // only phone number a creative may carry, so it's fixed here, never AI-written.
 export const STORE_CALL_NUMBER = '+63 945 801 3640'
-export const CALL_CTA = `or call us directly: ${STORE_CALL_NUMBER}`
+// Calling or texting comes first in every call to action: customers here
+// aren't used to the online quote yet, so the website is the second option.
+export const CALL_HEADLINE = `Call or text: ${STORE_CALL_NUMBER}`
+export const SITE_LINE = 'or browse products at sydconstruct.com'
 // How the AI may refer to the number in text it writes (ideas, captions,
 // voiceovers) — pointing to it, never typing it, so it can't come out wrong.
 export const CALL_MENTION = 'call or text us (number below)'
@@ -26,10 +29,12 @@ export const CONTENT_RULES = `Rules: never state or invent prices, stock levels,
 times, or technical/engineering claims. Captions may be taglish (natural
 English + Filipino). Reel voiceover scripts are casual Taglish (no Bisaya —
 the text-to-speech voice mispronounces it). Brand colors: dark slate #0F172A,
-yellow #FFC107, white. Every post points people to sydconstruct.com to
-request a quote, or to call or text the store — calling is the quickest
-way to reach SYD, so mention it in every call to action that asks people
-to get in touch. Never write the phone number or a street address
+yellow #FFC107, white. Every call to action puts CALLING OR TEXTING THE
+STORE FIRST — local customers trust a phone call and aren't used to online
+quotes yet. Ask them to call or text their materials list (or a photo of
+it) and SYD's team replies with the price and delivery. sydconstruct.com is
+only the second option ("or browse the products on sydconstruct.com") —
+never ask people to request a quote on the website. Never write the phone number or a street address
 yourself — say "${CALL_MENTION}" in captions and "the number's on screen"
 in voiceovers; the store's real number is added to every caption and
 creative automatically.`

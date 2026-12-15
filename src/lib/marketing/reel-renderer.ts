@@ -215,13 +215,13 @@ function drawEndCard(ctx: CanvasRenderingContext2D, logo: HTMLImageElement) {
   ctx.textBaseline = 'top'
   ctx.fillStyle = BRAND_YELLOW
   ctx.font = `800 70px ${FONT}`
-  ctx.fillText('Request a quote', REEL_WIDTH / 2, 900)
+  ctx.fillText('Call or text us', REEL_WIDTH / 2, 900)
   ctx.fillStyle = '#ffffff'
   ctx.font = `800 84px ${FONT}`
-  ctx.fillText('sydconstruct.com', REEL_WIDTH / 2, 1000)
+  ctx.fillText(STORE_CALL_NUMBER, REEL_WIDTH / 2, 1000)
   ctx.fillStyle = BRAND_YELLOW
   ctx.font = `700 50px ${FONT}`
-  ctx.fillText(`Or call us: ${STORE_CALL_NUMBER}`, REEL_WIDTH / 2, 1140)
+  ctx.fillText('or browse sydconstruct.com', REEL_WIDTH / 2, 1140)
   ctx.fillStyle = '#94a3b8'
   ctx.font = `600 44px ${FONT}`
   ctx.fillText('COD within 5km · Talakag, Bukidnon', REEL_WIDTH / 2, 1250)

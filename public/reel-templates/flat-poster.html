@@ -212,12 +212,13 @@ window.STYLE = {
       const s = el('section', 'bg-yellow')
       const badge = el('div', 'badge'); const logo = el('img'); logo.src = data.logoUrl; badge.append(logo)
       animate(badge, ['pop', .5, at(0.03)]); s.append(badge)
-      const head = el('div', 'head anton', scene.headline || 'Order online'); head.style.top = '700px'; head.style.textAlign = 'center'
+      const head = el('div', 'head anton', scene.headline || 'Tawag o text lang!'); head.style.top = '700px'; head.style.textAlign = 'center'
       animate(head, ['slam', .45, at(0.1), 'ease-out']); ctx.fit(head, { w: 900, h: 230, max: 200, min: 80 }); s.append(head)
-      const pill = el('div', 'pill inter', data.cta.site); pill.style.top = '980px'; pill.style.fontSize = '92px'
+      const cl = ctaLines(data, '📞 ')
+      const pill = el('div', 'pill inter', cl.main); pill.style.top = '980px'; pill.style.fontSize = '76px'; pill.style.whiteSpace = 'nowrap'
       animate(pill, ['type', .9, at(0.22), 'steps(18)']); s.append(pill)
-      if (data.cta.phone) {
-        const ph = el('div', 'sub inter', '📞 ' + data.cta.phone); Object.assign(ph.style, { top: '1250px', width: '900px', textAlign: 'center', color: 'var(--ink)', fontSize: '64px', fontWeight: '800' })
+      if (cl.second) {
+        const ph = el('div', 'sub inter', cl.second); Object.assign(ph.style, { top: '1250px', width: '900px', textAlign: 'center', color: 'var(--ink)', fontSize: '64px', fontWeight: '800' })
         animate(ph, ['fade', .5, at(0.4)]); s.append(ph)
       }
       const btn = el('div', 'btn anton', scene.stamp || 'Order na!'); btn.style.top = '1420px'; btn.style.fontSize = '72px'

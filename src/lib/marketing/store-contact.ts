@@ -22,10 +22,11 @@ export async function loadStoreContact(supabase: SupabaseClient): Promise<string
     .limit(1)
     .maybeSingle() as { data: { store_name: string | null; store_phone: string | null; store_address: string | null } | null }
 
+  // Calling or texting first — customers aren't used to online quotes yet.
   const lines = [
+    data?.store_phone?.trim() ? `📞 Call or text your materials list: ${formatPhone(data.store_phone.trim())}` : null,
     data?.store_address?.trim() ? `📍 ${data.store_address.trim()}` : null,
-    data?.store_phone?.trim() ? `📞 Call or text: ${formatPhone(data.store_phone.trim())}` : null,
-    `🛒 Request a quote: ${SHOP_LINK}`,
+    `🛒 Browse products: ${SHOP_LINK}`,
   ].filter(Boolean)
   return lines.join('\n')
 }

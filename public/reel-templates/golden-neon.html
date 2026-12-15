@@ -149,10 +149,11 @@ window.STYLE = {
       const { el, at, animate, data } = ctx
       const s = el('section'); s.append(el('div', 'bg'), ...sparkles(ctx, 12, 4))
       const logo = el('img', 'logo'); logo.src = data.logoUrl; animate(logo, ['flickerOn', .8, at(0.03), 'linear']); s.append(logo)
-      s.append(neon(ctx, scene.headline || 'Order online', { left: 90, top: 640, w: 900, h: 240, max: 210, at: at(0.12), center: true }))
-      const site = el('div', 'pill inter', data.cta.site); Object.assign(site.style, { top: '940px', fontSize: '86px', fontWeight: '800', color: '#FFF1CC' })
+      s.append(neon(ctx, scene.headline || 'Tawag o text lang!', { left: 90, top: 640, w: 900, h: 240, max: 210, at: at(0.12), center: true }))
+      const cl = ctaLines(data, '☎ ')
+      const site = el('div', 'pill inter', cl.main); Object.assign(site.style, { top: '940px', fontSize: '74px', whiteSpace: 'nowrap', fontWeight: '800', color: '#FFF1CC' })
       animate(site, ['flickerOn', .7, at(0.25), 'linear']); s.append(site)
-      if (data.cta.phone) { const ph = el('div', 'inter', '☎ ' + data.cta.phone); Object.assign(ph.style, { position: 'absolute', left: '90px', width: '900px', top: '1210px', textAlign: 'center', fontSize: '62px', fontWeight: '800' }); animate(ph, ['rise', .5, at(0.42)]); s.append(ph) }
+      if (cl.second) { const ph = el('div', 'inter', cl.second); Object.assign(ph.style, { position: 'absolute', left: '90px', width: '900px', top: '1210px', textAlign: 'center', fontSize: '62px', fontWeight: '800' }); animate(ph, ['rise', .5, at(0.42)]); s.append(ph) }
       const btn = neon(ctx, scene.stamp || 'Order na!', { left: 190, top: 1400, w: 700, h: 200, max: 170, at: at(0.52), rose: true, center: true })
       btn.style.animation += `, glowPulse 1.1s ease-in-out ${(at(0.52) + .9).toFixed(3)}s infinite both`
       const box = tube('<rect x="8" y="8" width="764" height="244" rx="40"/>', { left: 150, top: 1370, w: 780, view: '0 0 780 260', rose: true })

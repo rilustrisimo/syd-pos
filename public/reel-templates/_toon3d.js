@@ -48,7 +48,7 @@ function toon3dStart() {
         shot: { location: 'store_aisle', time: 'noon', weather: 'clear', size: 'medium', move: 'orbit_right', cast: [{ cast: 'lyn', action: 'point_at', target: 'gi_sheet', mood: 'happy', position: 'left' }], props: [{ id: 'gi_sheet', placement: 'pedestal', action: 'spin', highlight: 'ok', label: 'G.I. sheet' }, { id: 'sealant', placement: 'ground', action: 'drop_in', highlight: 'ok', label: 'Sealant' }], effects: ['sparkle'], text: 'speech_bubble', transition: 'zoom_through', direction: 'Hero shot of the sheet on the pedestal.' } },
       { role: 'proof', start: 17.4, end: 21, spoken: 'Pagdating ng susunod na ulan, tuyo na ang sala.', headline: 'Tuyo na',
         shot: { location: 'house_front', time: 'sunset', weather: 'clear', size: 'low_angle', move: 'crane_up', cast: [{ cast: 'ben', action: 'celebrate', mood: 'happy', position: 'center' }], props: [{ id: 'roof', placement: 'ground', action: 'assemble', highlight: 'ok', label: 'Bagong bubong' }], effects: ['check_burst', 'confetti'], text: 'karaoke', transition: 'iris', direction: 'Payoff at sunset, Ben celebrates.' } },
-      { role: 'cta', start: 21, end: 24, spoken: 'Bisitahin ang sydconstruct.com o tumawag, nasa screen ang number.', headline: 'Order na sa SYD',
+      { role: 'cta', start: 21, end: 24, spoken: 'Tumawag o mag-text sa SYD, nasa screen ang number.', headline: 'Order na sa SYD',
         shot: { location: 'store_front', time: 'sunset', weather: 'clear', size: 'wide', move: 'pull_out', cast: [{ cast: 'lyn', action: 'phone', mood: 'happy', position: 'center' }], props: [{ id: 'truck', placement: 'ground', action: 'slide_in', highlight: 'none' }], effects: [], text: 'karaoke', transition: 'flash', direction: 'Store at sunset, truck rolls in.' } },
     ],
     product: { name: 'Pre-painted G.I. Sheet', imageUrl: null, prop: 'gi_sheet' },
@@ -1081,7 +1081,7 @@ function toon3dStart() {
     if (sc.stamp && !['title_card', 'counter', 'myth_fact', 'quote_card'].includes(shot.text)) { o.stamp = el('div', 'stamp', esc(sc.stamp)); box_.appendChild(o.stamp) }
     if (sc.items?.length) { o.items = el('div', 'items'); o.itemEls = sc.items.slice(0, 3).map((it, n) => { const c = el('div', 'item', `<b>${n + 1}</b>${esc(it)}`); o.items.appendChild(c); return c }); box_.appendChild(o.items) }
     if (sc.role === 'product' && data.product?.imageUrl) { o.photo = el('div', 'photo', `<img src="${esc(data.product.imageUrl)}" crossorigin="anonymous" alt="">`); box_.appendChild(o.photo) }
-    if (sc.role === 'cta' && data.cta) { o.cta = el('div', 'cta', `<div class="site">${esc(data.cta.site || '')}</div>${data.cta.phone ? `<div class="phone">☎ ${esc(data.cta.phone)}</div>` : ''}`); box_.appendChild(o.cta) }
+    if (sc.role === 'cta' && data.cta) { o.cta = el('div', 'cta', data.cta.phone ? `<div class="site">☎ ${esc(data.cta.phone)}</div><div class="phone">${esc(data.cta.site || '')}</div>` : `<div class="site">${esc(data.cta.site || '')}</div>`); box_.appendChild(o.cta) }
     return o
   })
 

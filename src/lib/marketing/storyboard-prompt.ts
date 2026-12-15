@@ -35,7 +35,10 @@ On-screen text:
 - No two headlines share their main word. Echo the narrator's own words.
 - Never invent prices, discounts, delivery promises, schedules or qualities
   the narrator doesn't say. The call-to-action site and phone are added
-  automatically — don't write them.
+  automatically — don't write them. The phone number is the big line on
+  the end card, so the cta headline invites a call or text ("Tawag o text
+  lang!", "Text mo ang listahan", "Call SYD"), never "Order online" or
+  "Get a quote".
 
 Roles (the scene's job): hook (first scene), problem (what went wrong),
 solution (the fix / SYD materials), product (showing a product), proof

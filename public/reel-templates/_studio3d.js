@@ -951,7 +951,8 @@ function studio3dStart() {
   })
   const lead = { line: el('div', 'leader'), dot: el('div', 'dot') }; ui.appendChild(lead.line); ui.appendChild(lead.dot)
   const phone = data.cta && data.cta.phone
-  const cta = el('div', 'cta', `<b>SYD</b> Construction Supplies<div class="sub">${esc((data.cta && data.cta.site) || 'sydconstruct.com')}${phone ? ' · ' + esc(phone) : ''}</div>`); ui.appendChild(cta)
+  const site = (data.cta && data.cta.site) || 'sydconstruct.com'
+  const cta = el('div', 'cta', phone ? `Call or text <b>${esc(phone)}</b><div class="sub">${esc(site)}</div>` : `<b>SYD</b> Construction Supplies<div class="sub">${esc(site)}</div>`); ui.appendChild(cta)
 
   function showCard(c, p, x, y, anchor) {
     c.style.left = x + 'px'; c.style.top = y + 'px'

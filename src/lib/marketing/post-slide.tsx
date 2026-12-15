@@ -16,7 +16,7 @@
 
 import type { CSSProperties, ReactElement, ReactNode } from 'react'
 import { BRAND_PALETTE, type BrandColor } from '@/lib/marketing/canva-prompt'
-import { CALL_CTA } from '@/lib/marketing/brand'
+import { CALL_HEADLINE, SITE_LINE } from '@/lib/marketing/brand'
 import { DESIGN_ICONS, type DesignIconKey } from '@/lib/marketing/design-icons'
 import { DESIGN_SIZE, LINE_HEIGHT, MAX_LINES, type DesignSlide, type DesignText, type PostDesign } from '@/lib/marketing/post-design'
 
@@ -518,8 +518,8 @@ export function renderSlide({ design, index, logoSrc, resolveImage }: SlideRende
       ) : <Box style={{ display: 'none' }} />}
       <Box style={{ left: 0, top: CTA_TOP - 10, width: W, height: 10, backgroundImage: HAZARD }} />
       <Box style={{ left: 0, top: CTA_TOP, width: W, height: H - CTA_TOP, backgroundColor: YELLOW, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, color: SLATE, fontFamily: FONT_HEAD }}>
-        <div style={{ display: 'flex', fontWeight: 800, fontSize: 40 }}>Request a quote at sydconstruct.com</div>
-        <div style={{ display: 'flex', fontWeight: 700, fontSize: 30 }}>{CALL_CTA}</div>
+        <div style={{ display: 'flex', fontWeight: 800, fontSize: 46 }}>{CALL_HEADLINE}</div>
+        <div style={{ display: 'flex', fontWeight: 700, fontSize: 28 }}>{SITE_LINE}</div>
       </Box>
     </div>
   )

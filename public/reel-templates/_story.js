@@ -155,9 +155,10 @@
         const logo = el('img', 'st-logo'); logo.src = data.logoUrl; Object.assign(logo.style, { left: lg.left + 'px', top: lg.top + 'px', width: lg.w + 'px' })
         const e = (S.enter && S.enter.logo) || ['stFade', 0.6]; animate(logo, [e[0], e[1], at(0.03), e[2]]); add(s, logo)
       }
-      add(s, T(ctx, 'head', scene.headline || 'Order online', { ...slot(role, 'head'), align: 'center', at: at(0.1), role }))
-      add(s, T(ctx, 'site', data.cta.site, { ...slot(role, 'site'), align: 'center', at: at(0.25), role }))
-      if (data.cta.phone) add(s, T(ctx, 'phone', '☎ ' + data.cta.phone, { ...slot(role, 'phone'), align: 'center', at: at(0.4), role }))
+      add(s, T(ctx, 'head', scene.headline || 'Tawag o text lang!', { ...slot(role, 'head'), align: 'center', at: at(0.1), role }))
+      const cl = ctaLines(data, '☎ ')
+      add(s, T(ctx, 'site', cl.main, { ...slot(role, 'site'), align: 'center', at: at(0.25), role }))
+      if (cl.second) add(s, T(ctx, 'phone', cl.second, { ...slot(role, 'phone'), align: 'center', at: at(0.4), role }))
       add(s, T(ctx, 'button', scene.stamp || 'Order na!', { ...slot(role, 'button'), align: 'center', at: at(0.52), role }))
       if (scene.character) add(s, cast(ctx, scene, role, slot(role, 'figure'), { at: castAt(ctx, 0.45), props: [], flip: false }))
       return finish(s, ctx, scene, role)

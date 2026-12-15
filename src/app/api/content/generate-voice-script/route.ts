@@ -36,8 +36,9 @@ sentences, natural contractions, no bullet points, no emoji, no hashtags —
 this will be read aloud by a text-to-speech voice over a 15-20 second
 video clip. Keep the same key facts and tone as the original script, just
 tighter and more natural to say out loud. If it ends with a call to
-action, point to sydconstruct.com or to calling the store ("the number's
-on screen") — never read out a phone number. Return only the rewritten
+action, ask people to call or text the store first ("the number's on
+screen"), with sydconstruct.com only as a second option — never read out
+a phone number. Return only the rewritten
 script text, nothing else.`
 
 export async function POST(request: Request) {
