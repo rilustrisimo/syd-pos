@@ -647,6 +647,15 @@ function toon3dStart() {
     scene3.fog = SKIN.diorama ? null : SKIN.fog ? new THREE.Fog(SKIN.fog[0], SKIN.fog[1], SKIN.fog[2]) : time === 'night' ? new THREE.Fog(0x1a2a4a, 12, 40) : weather === 'storm' || weather === 'rain' ? new THREE.Fog(0x9aa5b1, 10, 38) : null
   }
 
+  // ── Contact shadows: a soft dark pool where things meet the ground (cheap, works without a GPU too) ──
+  const contactTex = canvasTex(128, 128, (g) => { const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.22)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128) })
+  const contactMat = new THREE.MeshBasicMaterial({ map: contactTex, transparent: true, depthWrite: false, opacity: SKIN.contact ?? 0.85 })
+  function contactShadow(w, d) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), contactMat)
+    m.rotation.x = -Math.PI / 2; m.scale.set(w, d, 1); m.position.y = 0.012; m.renderOrder = 1
+    return m
+  }
+
   // ── Diorama skin: each set becomes a tiny world on a floating cut-away block ──
   const TILE = { x0: -4.7, x1: 4.7, z0: -3.7, z1: 3.1 }
   function dioramaize(g) {
@@ -697,7 +706,8 @@ function toon3dStart() {
       const geo = new THREE.TextGeometry(txt, { font: NUM_FONT, size: sz, height: sz * 0.34, curveSegments: 5, bevelEnabled: true, bevelThickness: sz * 0.05, bevelSize: sz * 0.035, bevelSegments: 2 })
       geo.computeBoundingBox()
       const bx = geo.boundingBox, w = bx.max.x - bx.min.x
-      const m = new THREE.Mesh(geo, toon(color)); m.position.set(x - bx.min.x, dy, 0); m.castShadow = true
+      // Coloured faces, dark extruded sides: each letter reads crisply from any angle (like a real sign).
+      const m = new THREE.Mesh(geo, [toon(color), toon(0x2b2d36)]); m.position.set(x - bx.min.x, dy, 0); m.castShadow = true
       const back = new THREE.Mesh(geo, INK_SOLID); back.position.set(m.position.x + sz * 0.06, dy - sz * 0.07, -sz * 0.14)
       g.add(back, m); x += w + sz * 0.1
     }
@@ -1002,6 +1012,7 @@ function toon3dStart() {
       while (taken.some((t) => Math.abs(t - x) < 0.9)) x += x <= 0 ? -1.1 : 1.1
       taken.push(x)
       fig.position.set(x, 0, z); g.add(fig)
+      fig.add(contactShadow(0.95, 0.7))
       return { ...c, fig, home: new THREE.Vector3(x, 0, z), dir: x < -0.1 ? -1 : 1 }
     })
     const figOf = (id) => figs.find((f) => f.cast === id)
@@ -1043,6 +1054,14 @@ function toon3dStart() {
       }
       if (parent) parent.add(holder)
       it.home = holder.position.clone()
+      // Standing on the ground: a contact shadow under it, its own size.
+      if (parent === g && holder.position.y < 0.05 && p.placement !== 'falling') {
+        const bb = new THREE.Box3().setFromObject(obj), sx = Math.max(0.3, bb.max.x - bb.min.x), sz = Math.max(0.3, bb.max.z - bb.min.z)
+        // Big things (a house, a truck) already cast a real shadow; a soft pool only reads under small ones.
+        if (sx < 1.6 && sz < 1.6) {
+        const cs = contactShadow(sx * 1.35, sz * 1.35); cs.position.x = (bb.min.x + bb.max.x) / 2 - holder.position.x; cs.position.z = (bb.min.z + bb.max.z) / 2 - holder.position.z; holder.add(cs)
+        }
+      }
       if (p.action === 'glow' || (it.spin && shot.effects?.includes('sparkle'))) { const halo = iconSprite('glow', 2.2); halo.position.y = 0.9; holder.add(halo); it.halo = halo }
       items.push(it)
       if (parent === g) placed.push(holder)
@@ -1087,6 +1106,8 @@ function toon3dStart() {
       const away = figs[0] ? (figs[0].home.x <= 0 ? 1 : -1) : 1
       const sc_ = SKIN.diorama ? (close ? 0.45 : shot.size === 'wide' || shot.size === 'high_angle' ? 1.9 : 1.5) : shot.size === 'wide' || shot.size === 'high_angle' ? 1.0 : 0.72
       obj.scale.setScalar(sc_)
+      // Diorama looks down from high up: lean the number back so it faces the camera.
+      if (SKIN.diorama) obj.rotation.x = close ? -0.25 : -0.55
       // The first free spot beside the subject (not on a prop or a person).
       const occupied = [...figs.map((f) => f.home), ...items.filter((it) => it.holder.parent === g).map((it) => it.holder.position)]
       const step = close ? 0.62 : SKIN.diorama ? 1.85 : 1.3, z = (ref.z ?? 0) + (close ? 0.45 : SKIN.diorama ? 0.7 : 0.2)
@@ -1094,6 +1115,7 @@ function toon3dStart() {
       const x = xs.find((cx) => occupied.every((o) => Math.abs(o.x - cx) > (close ? 0.45 : 0.95) || Math.abs(o.z - z) > 1.2)) ?? xs[0]
       obj.position.set(x, close ? 1.0 : 0.02, z)
       g.add(obj); number = { obj, home: obj.position.clone() }; placed.push(obj)
+      if (!close) { const bb = new THREE.Box3().setFromObject(obj), cs = contactShadow((bb.max.x - bb.min.x) * 1.1, 0.7 * sc_); cs.position.set(obj.position.x, 0.012, obj.position.z); g.add(cs); number.shadow = cs }
       // Item pills that only repeat the number go (it's on screen already).
       const said = `${num.main} ${num.sub || ''}`.toLowerCase().replace(/\s+/g, '')
       if (sc.items) sc.items = sc.items.filter((x) => { const t = String(x).toLowerCase().replace(/\s+/g, '').replace('mm2', 'mm²'); return !t || !said.includes(t) })
@@ -1199,7 +1221,7 @@ function toon3dStart() {
       case 'extreme_close_up':
         if (b && !who) { r = Math.max(0.7, (b.max.x - b.min.x) * 0.9); look = b.getCenter(new THREE.Vector3()) } else if (who) { r = 0.95; look = who.home.clone().setY(1.45) }
         el = 0.28; break
-      case 'medium': r = Math.max(3.0, set.need * 0.55); look = new THREE.Vector3(F.x * 0.8, 0.6, F.z * 0.6 - 0.3); el = 0.6; break
+      case 'medium': r = Math.max(3.0, set.need * 0.42); look = new THREE.Vector3(F.x * 0.8, 0.6, F.z * 0.6 - 0.3); el = 0.6; break
       case 'low_angle': r = 3.2; look = new THREE.Vector3(F.x * 0.8, 1.2, F.z * 0.6); el = 0.16; break
       case 'high_angle': r = 5.6; el = 0.8; break
       case 'top_down': r = 5.6; el = 1.35; break
@@ -1427,6 +1449,11 @@ function toon3dStart() {
       const n = set.number, k = clamp((local - 0.3) / 0.6)
       n.obj.visible = local > 0.3
       n.obj.position.copy(n.home); n.obj.position.y += (1 - back(k)) * 2.2 + (k >= 1 ? Math.sin(local * 2.2) * 0.04 : 0)
+      if (n.shadow) {
+        // Small and faint while it's up in the air, full as it lands.
+        const near = clamp(1 - (n.obj.position.y - n.home.y) / 2.2), b = n.shadow.userData.base || (n.shadow.userData.base = n.shadow.scale.clone())
+        n.shadow.visible = local > 0.3; n.shadow.scale.set(b.x * (0.45 + 0.55 * near), b.y * (0.45 + 0.55 * near), 1)
+      }
     }
 
     cameraFor(set, local, dur)

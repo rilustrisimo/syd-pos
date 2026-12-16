@@ -7,13 +7,19 @@
      Diorama: every scene is a tiny world on a floating cut-away block, seen from above with a long lens. -->
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&display=block" rel="stylesheet">
 <link rel="stylesheet" href="_toon3d.css">
-<style>:root { --key:#ffd23f; --accent:#e8590c; --site:#1864ab; } body { background:#e9f1f7; }</style>
+<style>:root { --key:#ffd23f; --accent:#e8590c; --site:#1864ab; } body { background:#e9f1f7; }
+  /* Tilt-shift: the picture blurs toward the top and bottom (a real miniature, photographed); the middle and all text stay sharp. */
+  .tilt { position:absolute; left:0; right:0; pointer-events:none; }
+  .tilt.top { top:0; height:640px; backdrop-filter:blur(5px); -webkit-backdrop-filter:blur(5px); -webkit-mask-image:linear-gradient(#000 35%, transparent); mask-image:linear-gradient(#000 35%, transparent); }
+  .tilt.bottom { bottom:0; height:620px; backdrop-filter:blur(5px); -webkit-backdrop-filter:blur(5px); -webkit-mask-image:linear-gradient(transparent, #000 65%); mask-image:linear-gradient(transparent, #000 65%); }
+</style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/FontLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/geometries/TextGeometry.js"></script>
 </head>
 <body>
 <canvas id="gl" width="1080" height="1920"></canvas>
+<div class="tilt top"></div><div class="tilt bottom"></div>
 <div id="ui"></div>
 <script>window.SKIN = { font: 'Baloo 2', diorama: true, outlineTh: 0.8, ramp: [120, 185, 255], tint: 0.04, skyTint: 0.7, skyTintColor: '#eef4f9', ambient: [0xffffff, 0.72], sun: [0xffffff, 0.82], fill: [0xdde8ff, 0.28] }</script>
 <script src="_sound.js"></script>
