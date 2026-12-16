@@ -494,7 +494,7 @@ function ShotEditor({ shot, onChange }: { shot: Shot; onChange: (shot: Shot) => 
 
 /** Studio 3D beat: the step on screen, camera, product, the boxed key word and the spec card. */
 const SHOW_LABEL: Record<ShowItem['type'], string> = {
-  measure: '📏 measure', area: '▭ area', count: '🔢 count', equation: '🧮 equation', highlight: '✨ highlight', add_extra: '➕ extra', cutaway: '✂️ cutaway',
+  measure: '📏 measure', area: '▭ area', count: '🔢 count', equation: '🧮 equation', highlight: '✨ highlight', add_extra: '➕ extra', cutaway: '✂️ cutaway', teardown: '💥 teardown',
 }
 /** "2.8 m × 2 m = 5.6 m²" ↔ ["2.8 m", "×", "2 m", "=", "5.6 m²"] */
 const parseTerms = (text: string) => text.split(/\s+([×x*+÷/=−-])\s+/).map((x) => x.trim()).filter(Boolean)
@@ -561,6 +561,12 @@ function StudioBeatEditor({ steps, unit, props, beat, warnings, onChange }: {
           </SelectContent>
         </Select>
       </div>
+      {!beat.show?.some((it) => it.type === 'teardown') && (beat.show?.length ?? 0) < 3 && (
+        <button type="button" className="text-[11px] text-muted-foreground hover:text-foreground"
+          onClick={() => onChange({ ...beat, show: [...(beat.show ?? []), { type: 'teardown', label: 'Layers' }] })}>
+          + 💥 Teardown (layers fly apart with their names)
+        </button>
+      )}
       {beat.show?.length ? (
         <div className="space-y-1">
           <p className="text-[10px] font-medium text-muted-foreground">On screen (measured, counted, calculated)</p>

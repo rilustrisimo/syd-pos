@@ -1065,6 +1065,7 @@ function studio3dStart() {
   //   highlight {part}                   that part glows, everything else fades
   //   add_extra {part, percent, label}   extra pieces drop in beside the model ("+5%")
   //   cutaway   {part, axis}             the part is cut open to show inside
+  //   teardown  {}                       every layer flies apart with its name, then they snap back (what's inside)
   // Coordinates are model metres: the blueprint's own space = kit.root's local space.
   const svgNS = 'http://www.w3.org/2000/svg'
   const xsvg = document.createElementNS(svgNS, 'svg'); xsvg.setAttribute('class', 'xsvg'); xsvg.setAttribute('width', W); xsvg.setAttribute('height', H)
@@ -1110,7 +1111,7 @@ function studio3dStart() {
   const allMeshes = []; kit.root.traverse((m) => { if (m.isMesh && !Array.isArray(m.material)) allMeshes.push(m) })
 
   const xui = (cls, html) => { const e = el('div', cls, html); e.style.opacity = '0'; ui.appendChild(e); return e }
-  const SHOW_TYPES = ['measure', 'area', 'count', 'equation', 'highlight', 'add_extra', 'cutaway']
+  const SHOW_TYPES = ['measure', 'area', 'count', 'equation', 'highlight', 'add_extra', 'cutaway', 'teardown']
   beats.forEach((b) => {
     const items = b.show.filter((x) => x && SHOW_TYPES.includes(x.type))
     const len = Math.max(0.8, b.end - b.start), n = items.length
@@ -1143,6 +1144,12 @@ function studio3dStart() {
           a.spans = [...a.panel.querySelectorAll('span')]
           const last = a.terms[a.terms.length - 1]
           a.resNum = eq >= 0 ? numOf(last) : null; a.resText = last
+        } else if (a.type === 'teardown') {
+          // Each layer gets its name tag and a leader line; the camera pulls back to fit the spread.
+          a.bEnd = b.end
+          a.tags = kit.parts.map((_, s) => xui('mlabel ttag', esc(PART_LABELS[s] || `Part ${s + 1}`)))
+          a.leads = kit.parts.map(() => sEl('line', { class: 'tline' }))
+          a.view = { c: CENTER.clone().setY(CENTER.y + R * 0.35), r: R * 1.55 }
         } else if (a.type === 'highlight' || a.type === 'cutaway') {
           a.sel = pieces.filter(partMatch(a.part)).map((it) => ({ it, w: 1 }))
           a.partObjs = []
@@ -1202,6 +1209,7 @@ function studio3dStart() {
       else if (a.type === 'highlight') ev(a.t0 + 0.1, 'shimmer', 0.6)
       else if (a.type === 'add_extra' && a.extra) a.extra.forEach((_, j) => ev(a.t0 + j * 0.08 + 0.45, 'clack', 0.5))
       else if (a.type === 'cutaway') ev(a.t0, 'whoosh', 0.5)
+      else if (a.type === 'teardown') { ev(a.t0, 'whoosh', 0.9); ev(a.bEnd - 0.35, 'clack', 0.9) }
     })
     runs.forEach((r) => { if (!beats[r.first].hasPanel) ev(r.start + 0.35, 'pop', 0.45) })
     if (kit.rain) ev(0, 'rain', 1, Math.min(DUR, recapAt))
@@ -1210,6 +1218,11 @@ function studio3dStart() {
     const last = beats[beats.length - 1]
     if (last && last.step === RECAP) ev(last.start + 0.5, 'chime')
   }
+
+  /** How far a teardown is apart at time t: out over 0.9 s, held, back together over the line's last 0.6 s. */
+  const teardownK = (t, a) => easeOut(win(t, a.t0, a.t0 + 0.9)) * (1 - easeOut(win(t, a.bEnd - 0.6, a.bEnd)))
+  /** The current line's teardown spread (0..1), if it has one. */
+  const teardownAt = (t, bi) => { const a = beats[bi].acts.find((x) => x.type === 'teardown'); return a ? teardownK(t, a) : 0 }
 
   /** Draws the current line's show items at time t. */
   function explainAt(t, bi) {
@@ -1220,6 +1233,8 @@ function studio3dStart() {
       if (a.tag) a.tag.style.opacity = '0'
       if (a.panel) a.panel.style.opacity = '0'
       if (a.extra) a.extra.forEach((c) => { c.visible = false })
+      if (a.tags) a.tags.forEach((e) => { e.style.opacity = '0' })
+      if (a.leads) a.leads.forEach((e) => { e.style.opacity = '0' })
     })
     const b = beats[bi]
     const fadeOut = 1 - win(t, b.end - 0.25, b.end)
@@ -1280,6 +1295,19 @@ function studio3dStart() {
         a.extra.forEach((c, j) => { const kk = win(t, a.t0 + j * 0.08, a.t0 + j * 0.08 + 0.5); c.visible = kk > 0; c.position.copy(c.userData.home); c.position.y += (1 - easeOut(kk)) * 1.2 })
         const [tx, ty] = proj(a.tagAt), lp = clamp((p - 0.5) * 2.5)
         a.tag.style.opacity = String(lp); a.tag.style.left = tx + 'px'; a.tag.style.top = ty + 'px'; a.tag.style.transform = `translate(-50%, -100%) scale(${0.8 + 0.2 * back(lp)})`
+      }
+      if (a.type === 'teardown' && a.tags) {
+        // Name tags beside each built layer, alternating sides, with a thin leader to the layer.
+        const k = teardownK(t, a)
+        kit.parts.forEach((p, s) => {
+          if (partAt[s + 1] > t || k <= 0.02) return
+          const [px, py] = proj(anchorNow(p)), side = s % 2 ? 1 : -1
+          const tx = clamp(px + side * 230, 150, W - 150), ty = py
+          const tag = a.tags[s], ln = a.leads[s]
+          tag.style.opacity = String(k); tag.style.left = tx + 'px'; tag.style.top = ty + 'px'
+          tag.style.transform = `translate(-50%, -50%) scale(${0.85 + 0.15 * k})`
+          ln.setAttribute('x1', px); ln.setAttribute('y1', py); ln.setAttribute('x2', tx - side * 40); ln.setAttribute('y2', ty); ln.style.opacity = String(k * 0.9)
+        })
       }
       if (a.panel) {
         // One panel at a time: it stays until the next panel item of this line starts.
@@ -1362,6 +1390,7 @@ function studio3dStart() {
 
     // Parts build up; the recap explodes them apart.
     const ex = easeOut(win(t, recapAt + 0.15, recapAt + 1.3))
+    const td = teardownAt(t, bi)
     let tool = null
     kit.parts.forEach((p) => { if (p.userData.tool) p.userData.tool.visible = false })
     kit.parts.forEach((p, s) => {
@@ -1375,6 +1404,9 @@ function studio3dStart() {
         tool.position.set(Math.sin(k * Math.PI * 7) * 0.85, lerp(u.range[0], u.range[1], easeOut(k)), u.toolZ)
       }
       p.position.x += u.explode[0] * ex; p.position.y += u.explode[1] * ex; p.position.z += u.explode[2] * ex
+      // Teardown: wider than the recap's spread, and walls fan out sideways as well as forward.
+      // (never far below the floor: a part that moves down only drops a little)
+      if (td > 0) { const [x, y, z] = u.explode; p.position.x += (x * 2.4 + z * 1.2) * td; p.position.y += y * (y < 0 ? 0.6 : 2.4) * td; p.position.z += z * 1.6 * td }
     })
     if (tool) tool.visible = true
 

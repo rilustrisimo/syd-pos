@@ -58,6 +58,7 @@ export const SHOW_TYPES = {
   highlight: 'one part glows, the rest fades (to point at a part while talking about it)',
   add_extra: 'extra pieces of a part drop in beside the model with a label (allowance / waste, e.g. percent 5 → "+5%")',
   cutaway: 'cut a part open along an axis to show inside (cores of a block, layers)',
+  teardown: 'every layer of the model flies apart with its name tag, then they snap back together (for "what\'s inside", "the layers of…", or a recap of all the parts; needs no other fields)',
 } as const
 export type ShowType = keyof typeof SHOW_TYPES
 export const SHOW_TYPE_IDS = Object.keys(SHOW_TYPES) as ShowType[]
@@ -474,7 +475,8 @@ ${Object.entries(SHOW_TYPES).map(([k, v]) => `  ${k}: ${v}`).join('\n')}
   "Sukatin ang haba at taas" → show [{type:"measure",from:[0,2.18],to:[2.8,2.18],label:"2.8 m"},{type:"measure",from:[-0.18,0],to:[-0.18,2],label:"2 m"}], cast ben measure
   "I-multiply ang haba at taas" → show [{type:"area",region:{x:0,y:0,w:2.8,h:2},label:"5.6 m²"},{type:"equation",terms:["2.8 m","×","2 m","=","5.6 m²"]}]
   "kasya ang 12.5 piraso bawat square meter" → show [{type:"count",part:"CHB",region:{x:0,y:0,w:1,h:1},value:"12.5",label:"CHB per m²"}], focus "show"
-  "Magdagdag ng 5% allowance" → show [{type:"add_extra",part:"CHB",percent:5,label:"+5%"},{type:"equation",terms:["70","+","5%","=","74 pcs"]}]`
+  "Magdagdag ng 5% allowance" → show [{type:"add_extra",part:"CHB",percent:5,label:"+5%"},{type:"equation",terms:["70","+","5%","=","74 pcs"]}]
+  "Ito ang limang layer ng matibay na bubong" → show [{type:"teardown",label:"5 layers"}] (at most once or twice a reel, on a line that names the layers or what's inside)`
 
 const CARD_SCHEMA = {
   type: 'OBJECT',
