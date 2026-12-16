@@ -142,8 +142,16 @@ export interface StoryboardScene {
   studio?: StudioBeat
 }
 
+/** Soundtrack of the 3D reels (public/reel-templates/_sound.js): music mood and sound effects. */
+export const REEL_MUSIC = { auto: 'Auto (by style)', upbeat: 'Upbeat', warm: 'Warm', focus: 'Calm focus', off: 'No music' } as const
+export type ReelMusic = keyof typeof REEL_MUSIC
+export interface ReelSound { music: ReelMusic; sfx: boolean }
+export const DEFAULT_REEL_SOUND: ReelSound = { music: 'auto', sfx: true }
+
 export interface Storyboard {
   version: 1
+  /** Music mood and sound effects (default: auto music, effects on). */
+  sound?: ReelSound
   scenes: StoryboardScene[]
   productName: string | null
   productImageUrl: string | null
@@ -165,6 +173,7 @@ export interface ReelData {
   logoUrl: string
   kit: StudioKitId | null
   studio: StudioDesign | null
+  sound: ReelSound
 }
 
 export const REEL_LEAD_SECONDS = 0.4
@@ -231,6 +240,7 @@ export function buildReelData(opts: {
     logoUrl: opts.logoUrl,
     kit: opts.storyboard.kit ?? null,
     studio: opts.storyboard.studio ?? null,
+    sound: opts.storyboard.sound ?? DEFAULT_REEL_SOUND,
   }
 }
 
@@ -249,7 +259,7 @@ export function formatPhoneForReel(raw: string | null | undefined): string | nul
  * moods and props only; text trimmed to the template limits.
  */
 export function sanitizeStoryboard(raw: unknown, cleanShot?: (raw: unknown) => Shot | null): Storyboard | null {
-  const r = raw as { scenes?: unknown[]; productName?: unknown; productImageUrl?: unknown; kit?: unknown; studio?: unknown } | null
+  const r = raw as { scenes?: unknown[]; productName?: unknown; productImageUrl?: unknown; kit?: unknown; studio?: unknown; sound?: { music?: unknown; sfx?: unknown } } | null
   if (!r || !Array.isArray(r.scenes) || r.scenes.length === 0 || r.scenes.length > MAX_SCENES) return null
   const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
   const scenes: StoryboardScene[] = []
@@ -292,6 +302,7 @@ export function sanitizeStoryboard(raw: unknown, cleanShot?: (raw: unknown) => S
     productName: text(r.productName, 80) || null,
     productImageUrl: typeof r.productImageUrl === 'string' && /^https:\/\//.test(r.productImageUrl) ? r.productImageUrl : null,
     ...(isStudioKit(r.kit) ? { kit: r.kit } : {}),
+    ...(r.sound && typeof r.sound === 'object' ? { sound: { music: String(r.sound.music) in REEL_MUSIC ? r.sound.music as ReelMusic : 'auto', sfx: r.sound.sfx !== false } } : {}),
     ...(() => { const studio = r.studio ? sanitizeStudioDesign(r.studio) : null; return studio ? { studio } : {} })(),
   }
 }

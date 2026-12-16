@@ -66,6 +66,9 @@ function toon3dStart() {
   const data = readData()
   window.REEL_DATA = data
   const scenes = data.scenes.map((s, i) => ({ ...s, end: s.end ?? (data.scenes[i + 1]?.start ?? data.durationSeconds) }))
+  // Sound cues for _sound.js (music + effects), filled while the shots are built.
+  const EVENTS = window.REEL_EVENTS || (window.REEL_EVENTS = [])
+  EVENTS.length = 0
 
   // ── Helpers ─────────────────────────────────────────────────────────────
   const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
@@ -1131,6 +1134,47 @@ function toon3dStart() {
     fx.forEach((e) => g.add(e.obj))
 
     scene3.add(g)
+
+    // Sound cues for this shot (public/reel-templates/_sound.js plays them; times match the animation below).
+    {
+      const S = sc.start, D = Math.max(0.3, sc.end - sc.start), ev = (t, kind, gain, dur) => EVENTS.push({ t: S + t, kind, gain, dur })
+      if (i > 0) ev(0, 'whoosh', ['whip_left', 'whip_right', 'zoom_through', 'slide_up'].includes(shot.transition) ? 1 : 0.5)
+      items.forEach((it) => {
+        const a = it.p.action
+        if (a === 'drop_in') ev(it.delay + 0.62, 'thud', 0.8)
+        else if (a === 'slide_in') ev(it.delay, 'whoosh', 0.5)
+        else if (a === 'break') ev(D * 0.45, 'crack')
+        else if (it.spin) ev(it.delay + 0.1, 'pop', 0.7)
+      })
+      for (const k of shot.effects || []) {
+        if (k === 'check_burst') ev(0.35, 'ding')
+        else if (k === 'x_mark') ev(0.3, 'buzz')
+        else if (k === 'sparkle') ev(0.3, 'shimmer', 0.8)
+        else if (k === 'smoke') ev(0.1, 'hiss', 1, D - 0.2)
+        else if (k === 'heat') ev(0.1, 'sizzle', 1, D - 0.2)
+        else if (k === 'lightning') ev(0.5, 'thunder')
+        else if (k === 'coins') { ev(0.4, 'coin'); ev(0.9, 'coin', 0.8) }
+        else if (k === 'confetti' || k === 'celebrate') { ev(0.3, 'pop'); ev(0.45, 'pop', 0.8); ev(0.6, 'pop', 0.6) }
+        else if (k === 'question_marks') ev(0.4, 'boop')
+        else if (k === 'anger') ev(0.3, 'buzz', 0.5)
+        else if (k === 'drip') for (let t = 0.4; t < D - 0.2; t += 0.9) ev(t, 'drip', 0.8)
+        else if (k === 'splash') ev(0.4, 'drip', 1.3)
+        else if (k === 'clock') for (let t = 0.3; t < Math.min(D, 2.3); t += 0.5) ev(t, 'tick')
+        else if (k === 'hearts') ev(0.4, 'pop', 0.6)
+        else if (k === 'dust') ev(0.1, 'hiss', 0.5, Math.min(D, 1.6))
+        else if (k === 'arrows' || k === 'speed_lines') ev(0.1, 'whoosh', 0.6)
+      }
+      if (shot.weather === 'rain' || shot.weather === 'storm' || (shot.effects || []).includes('rain')) ev(0, 'rain', shot.weather === 'storm' ? 1.4 : 1, D)
+      if (number) ev(0.3 + 0.42, 'thud', 0.8)
+      if (sc.stamp && !['title_card', 'counter', 'myth_fact', 'quote_card'].includes(shot.text)) ev(D * 0.35 + 0.12, 'stamp')
+      ;(sc.items || []).slice(0, 3).forEach((_, m) => ev(0.35 + m * 0.3 + 0.12, 'pop', 0.55))
+      if (shot.text === 'title_card' || shot.text === 'quote_card') ev(0.12, 'pop', 0.8)
+      if (shot.text === 'lower_third') ev(0.3, 'whoosh', 0.4)
+      if (shot.text === 'myth_fact') ev(0.35, 'stamp')
+      if (shot.text === 'counter') for (let t = 0.2; t < 1.3; t += 0.1) ev(t, 'tick', 0.6)
+      if (shot.text === 'speech_bubble') ev(0.02, 'pop', 0.45)
+      if (sc.role === 'cta' && !scenes.slice(0, i).some((x) => x.role === 'cta')) ev(0.4, 'chime')
+    }
     // Over the shoulder: who we look past (A) and who they face (B).
     const shoulderA = shot.size === 'over_shoulder' && figs.length > 1 ? (figs.find((f) => f !== speaker) || figs[0]) : null
     const shoulderB = shoulderA ? (speaker && speaker !== shoulderA ? speaker : figs.find((f) => f !== shoulderA)) : null
@@ -1455,6 +1499,8 @@ function toon3dStart() {
 
   window.play = function (audio) {
     let raf
+    // Music and sound effects (from the start, like the picture's clock).
+    const stopSound = window.REEL_SOUND ? window.REEL_SOUND.play(0) : () => {}
     const lead = data.leadSeconds || 0
     const start = performance.now()
     const tick = () => {
@@ -1463,7 +1509,7 @@ function toon3dStart() {
       if (t < data.durationSeconds) raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
+    return () => { cancelAnimationFrame(raf); stopSound() }
   }
 
   window.ready = Promise.all([...document.images].map((im) => (im.complete ? null : im.decode().catch(() => {}))))

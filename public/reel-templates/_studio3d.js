@@ -1185,6 +1185,32 @@ function studio3dStart() {
   })
   const allActs = beats.flatMap((b) => b.acts)
 
+  // ── Sound cues for _sound.js (music + effects), at the animation's own times ──
+  {
+    const EV = window.REEL_EVENTS || (window.REEL_EVENTS = [])
+    EV.length = 0
+    const ev = (t, kind, gain, dur) => { if (t >= 0 && t < DUR) EV.push({ t, kind, gain, dur }) }
+    beats.forEach((b, i) => { if (i > 0) ev(b.start, 'whoosh', 0.35) })
+    // Each step's parts land: a few clacks across its entrance.
+    for (let s = 1; s <= N; s++) { const t = partAt[s]; if (t < DUR) for (let k = 0; k < 3; k++) ev(t + 0.25 + k * 0.3, k ? 'clack' : 'thud', k ? 0.55 : 0.8) }
+    if (recapAt < DUR) ev(recapAt + 0.15, 'whoosh', 0.8)
+    allActs.forEach((a) => {
+      if (a.type === 'measure') ev(a.t0 + 0.55, 'tick')
+      else if (a.type === 'area') ev(a.t0 + 0.3, 'pop', 0.6)
+      else if (a.type === 'count' && a.sel) { const span = Math.max(0.8, Math.min(2.4, (a.t1 - a.t0) * 0.6)), n = Math.min(14, a.sel.length); for (let k = 0; k < n; k++) ev(a.t0 + 0.3 + (span * k) / Math.max(1, n), 'tick', 0.7) }
+      else if (a.type === 'equation' && a.spans) { const k = Math.max(0.6, Math.min(1.8, (a.t1 - a.t0) * 0.55)); a.spans.forEach((_, j) => ev(a.t0 + (k * j) / a.spans.length + 0.05, j === a.spans.length - 1 ? 'ding' : 'pop', j === a.spans.length - 1 ? 0.7 : 0.5)) }
+      else if (a.type === 'highlight') ev(a.t0 + 0.1, 'shimmer', 0.6)
+      else if (a.type === 'add_extra' && a.extra) a.extra.forEach((_, j) => ev(a.t0 + j * 0.08 + 0.45, 'clack', 0.5))
+      else if (a.type === 'cutaway') ev(a.t0, 'whoosh', 0.5)
+    })
+    runs.forEach((r) => { if (!beats[r.first].hasPanel) ev(r.start + 0.35, 'pop', 0.45) })
+    if (kit.rain) ev(0, 'rain', 1, Math.min(DUR, recapAt))
+    else beats.forEach((b) => { if (b.effects.includes('rain')) ev(b.start, 'rain', 1, b.end - b.start) })
+    beats.forEach((b) => { if (b.effects.includes('sparkle')) ev(b.start + 0.2, 'shimmer', 0.7) })
+    const last = beats[beats.length - 1]
+    if (last && last.step === RECAP) ev(last.start + 0.5, 'chime')
+  }
+
   /** Draws the current line's show items at time t. */
   function explainAt(t, bi) {
     resetMats()
@@ -1474,8 +1500,9 @@ function studio3dStart() {
 
   window.play = function (audio) {
     let raf; const start = performance.now()
+    const stopSound = window.REEL_SOUND ? window.REEL_SOUND.play(0) : () => {}
     const tick = () => { const t = audio && !audio.paused ? audio.currentTime + (data.leadSeconds || 0) : (performance.now() - start) / 1000; window.seek(Math.min(t, DUR)); if (t < DUR) raf = requestAnimationFrame(tick) }
-    raf = requestAnimationFrame(tick); return () => cancelAnimationFrame(raf)
+    raf = requestAnimationFrame(tick); return () => { cancelAnimationFrame(raf); stopSound() }
   }
   window.seek(0)
   document.documentElement.dataset.ready = '1'

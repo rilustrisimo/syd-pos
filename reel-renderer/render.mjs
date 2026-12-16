@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Renders an animated reel (public/reel-templates/<style>.html) to MP4:
 // headless Chrome steps through every frame (seek(t) → screenshot), then
-// FFmpeg encodes H.264 + the narration (AAC, loudness-normalised).
+// FFmpeg encodes H.264 + the narration (AAC, loudness-normalised). 3D styles
+// also have a soundtrack (music + effects, public/reel-templates/_sound.js):
+// the page synthesizes it as a WAV and it's mixed under the narration.
 //
 //   node render.mjs --local <reel.json> <narration.(wav|mp3)> <out.mp4>
 //   node render.mjs <job_id>        ← GitHub Actions (.github/workflows/render-reel.yml)
@@ -29,6 +31,7 @@ export async function renderReel({ reel, audioPath, outPath, onProgress = () => 
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'reel-'))
   const frames = path.join(work, 'frames')
   fs.mkdirSync(frames)
+  const soundPath = path.join(work, 'soundtrack.wav')
 
   // Frames are independent (seek(t) positions every animation exactly), so
   // several tabs can each capture a slice of the timeline in parallel.
@@ -61,6 +64,14 @@ export async function renderReel({ reel, audioPath, outPath, onProgress = () => 
       }
       await page.close()
     }))
+    // The soundtrack (music + sound effects), made by the page itself so it matches the preview.
+    const sp = await browser.newPage({ viewport: { width: 1080, height: 1920 } })
+    await sp.addInitScript((r) => { window.REEL = r }, reel)
+    await sp.goto('file://' + template)
+    await sp.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 60000 })
+    const wav = await sp.evaluate(() => (window.REEL_SOUND ? window.REEL_SOUND.wavBase64() : null))
+    if (wav) fs.writeFileSync(soundPath, Buffer.from(wav, 'base64'))
+    await sp.close()
   } finally {
     await browser.close()
   }
@@ -68,10 +79,16 @@ export async function renderReel({ reel, audioPath, outPath, onProgress = () => 
   const t1 = Date.now()
 
   const delayMs = Math.round((reel.leadSeconds || 0) * 1000)
+  // Narration (delayed by the lead) + the soundtrack when there is one (already ducked under speech), then loudness-normalised together.
+  const hasSound = fs.existsSync(soundPath)
+  const audioGraph = hasSound
+    ? `[1:a]adelay=${delayMs}|${delayMs},aresample=48000,aformat=channel_layouts=stereo,apad[v];[2:a]aresample=48000,volume=0.9,apad[s];[v][s]amix=inputs=2:normalize=0:duration=longest,loudnorm=I=-14:TP=-1.5:LRA=11[a]`
+    : `[1:a]adelay=${delayMs}|${delayMs},apad,loudnorm=I=-14:TP=-1.5:LRA=11[a]`
   execFileSync(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error',
     '-framerate', String(FPS), '-i', path.join(frames, '%05d.jpg'),
     '-i', audioPath,
-    '-filter_complex', `[1:a]adelay=${delayMs}|${delayMs},apad,loudnorm=I=-14:TP=-1.5:LRA=11[a]`,
+    ...(hasSound ? ['-i', soundPath] : []),
+    '-filter_complex', audioGraph,
     '-map', '0:v', '-map', '[a]',
     '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-pix_fmt', 'yuv420p', '-r', String(FPS),
     '-c:a', 'aac', '-b:a', '160k', '-ar', '48000',

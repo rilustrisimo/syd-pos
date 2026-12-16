@@ -14,7 +14,7 @@ import { getContentMediaUrl } from '@/hooks/useContentMedia'
 import { useGenerateStoryboard, useLatestReelJob, useRenderReel, type ReelFormat } from '@/hooks/useReelRenders'
 import { getStoreContactInfo } from '@/lib/supabase/queries/shop-settings'
 import {
-  REEL_STYLES, PICKABLE_REEL_STYLES, DEFAULT_REEL_STYLE, buildReelData, formatPhoneForReel, POSES, MOODS, PROP_IDS,
+  REEL_STYLES, PICKABLE_REEL_STYLES, DEFAULT_REEL_STYLE, REEL_MUSIC, DEFAULT_REEL_SOUND, buildReelData, type ReelMusic, formatPhoneForReel, POSES, MOODS, PROP_IDS,
   type ReelStyle, type SceneRole, type Storyboard, type StoryboardScene, type Pose, type Mood, type PropId,
 } from '@/lib/marketing/reel-styles'
 import { CAST, isCastId } from '@/lib/marketing/cast'
@@ -324,6 +324,24 @@ export function AnimatedReelDialog({
                   ))}
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">{REEL_STYLES[style].description}</p>
+                {storyboard && (() => {
+                  // Soundtrack: music mood (ducks under the voice) and sound effects timed to the animation.
+                  const sound = storyboard.sound ?? DEFAULT_REEL_SOUND
+                  return (
+                    <div className="flex items-center gap-3 mt-2">
+                      <Select value={sound.music} onValueChange={(v) => setEdited({ ...storyboard, sound: { ...sound, music: v as ReelMusic } })}>
+                        <SelectTrigger className="h-7 w-44 text-xs" aria-label="Music"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {(Object.keys(REEL_MUSIC) as ReelMusic[]).map((m) => <SelectItem key={m} value={m}>Music: {REEL_MUSIC[m]}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                      <label className="flex items-center gap-1.5 text-xs">
+                        <input type="checkbox" checked={sound.sfx} onChange={(e) => setEdited({ ...storyboard, sound: { ...sound, sfx: e.target.checked } })} />
+                        Sound effects
+                      </label>
+                    </div>
+                  )
+                })()}
               </div>
 
               <div>
@@ -341,6 +359,7 @@ export function AnimatedReelDialog({
                       key={previewSrc}
                       src={previewSrc}
                       title="Reel preview"
+                      allow="autoplay"
                       className="absolute top-0 left-0 border-0 origin-top-left"
                       style={{ width: 1080, height: 1920, transform: `scale(${PREVIEW_SCALE})` }}
                     />
