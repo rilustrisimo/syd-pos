@@ -39,6 +39,22 @@ export async function recentlyRateLimitedModels(withinMs: number): Promise<Set<s
   }
 }
 
+/** Successful calls today (UTC day — how Cloudflare counts its free allowance) for one provider/model. Best-effort: 0 if unreadable. */
+export async function usageToday(provider: AiUsageEntry['provider'], model: string): Promise<number> {
+  try {
+    const supabase = await createClient()
+    const start = new Date(); start.setUTCHours(0, 0, 0, 0)
+    const { count } = await supabase
+      .from('ai_usage_log' as never)
+      .select('id', { count: 'exact', head: true })
+      .eq('provider', provider).eq('model', model).eq('status', 'ok')
+      .gte('created_at', start.toISOString())
+    return count ?? 0
+  } catch {
+    return 0
+  }
+}
+
 export async function logAiUsage(entry: AiUsageEntry): Promise<void> {
   try {
     const supabase = await createClient()

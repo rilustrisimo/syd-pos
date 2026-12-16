@@ -7,7 +7,7 @@
 // Every request starts again at the top model, so the best model is used as
 // soon as its limit resets. Each attempt is written to ai_usage_log.
 
-import { logAiUsage, recentlyRateLimitedModels } from '@/lib/ai-usage-log'
+import { logAiUsage, recentlyRateLimitedModels, usageToday } from '@/lib/ai-usage-log'
 
 /**
  * Tried in order, best first. Each has its own free-tier allowance.
@@ -38,6 +38,88 @@ export interface GeminiResult {
 const RETRY_BACKOFF_MS = [0, 2000]
 /** Whole call must finish inside the routes' 60 s maxDuration. */
 const TOTAL_BUDGET_MS = 55_000
+
+// ── Free backup for simple text jobs: Cloudflare Workers AI ─────────────────
+// When every Gemini model is busy or out of free quota, captions, voice-script
+// rewrites and win-back texts are written by Llama 3.3 70B on Workers AI
+// instead (same Cloudflare account and token as the AI photos; ~20 of the
+// 10,000 free daily "neurons" per call, tested Dec 2026). Storyboards, 3D
+// designs, plans and narration stay on Gemini — their prompts and schemas are
+// tuned to it. Capped per day so text + photos stay inside the free allowance.
+const BACKUP_FEATURES = new Set(['generate-suggestion', 'generate-voice-script', 'winback-text'])
+export const BACKUP_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+export const BACKUP_TEXT_DAILY_CAP = 30
+const cfToken = () => process.env.CLOUDFLARE_AI_TOKEN || process.env.CLOUDFLARE_API_TOKEN
+const backupReady = (feature: string) => BACKUP_FEATURES.has(feature) && !!cfToken() && !!process.env.CLOUDFLARE_ACCOUNT_ID
+/** Leaves time for the backup inside the 60 s route limit. */
+const BACKUP_RESERVE_MS = 13_000
+
+/** Gemini's schema (OBJECT/STRING…) as standard JSON Schema for Workers AI. */
+function toJsonSchema(s: unknown): unknown {
+  if (!s || typeof s !== 'object') return s
+  const o = s as Record<string, unknown>, out: Record<string, unknown> = {}
+  if (typeof o.type === 'string') out.type = o.type.toLowerCase()
+  if (o.properties) {
+    out.properties = Object.fromEntries(Object.entries(o.properties as Record<string, unknown>).map(([k, v]) => [k, toJsonSchema(v)]))
+    // Llama drops optional fields: ask for every one.
+    out.required = Object.keys(o.properties as object)
+  }
+  if (o.items) out.items = toJsonSchema(o.items)
+  for (const k of ['enum', 'description']) if (o[k] != null) out[k] = o[k]
+  return out
+}
+
+/** Llama's JSON sometimes carries stray "{", "}" or ">" at the ends of strings: trim them. */
+function tidyJson(v: unknown): unknown {
+  if (typeof v === 'string') return v.replace(/^[\s>{}"]+|[\s{}"]+$/g, '').trim()
+  if (Array.isArray(v)) return v.map(tidyJson).filter((x) => x !== '')
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, tidyJson(x)]))
+  return v
+}
+
+async function backupText(feature: string, system: string, prompt: string, generationConfig: GenerationConfig, timeoutMs: number): Promise<GeminiResult | null> {
+  if (!backupReady(feature)) return null
+  if (await usageToday('cloudflare-ai', BACKUP_TEXT_MODEL) >= BACKUP_TEXT_DAILY_CAP) return null
+  const schema = generationConfig.responseSchema
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), Math.max(5_000, timeoutMs))
+  try {
+    const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/${BACKUP_TEXT_MODEL}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cfToken()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: [
+          { role: 'system', content: schema ? `${system}\n\nReply with ONLY one JSON object with exactly these keys (every key filled in): ${JSON.stringify(toJsonSchema(schema))}` : system },
+          { role: 'user', content: prompt },
+        ],
+        max_tokens: Number(generationConfig.maxOutputTokens) || 600,
+        temperature: Number(generationConfig.temperature ?? 0.8),
+        ...(schema ? { response_format: { type: 'json_schema', json_schema: toJsonSchema(schema) } } : {}),
+      }),
+      signal: ctrl.signal,
+    })
+    const json = await res.json().catch(() => null) as {
+      result?: { response?: unknown; choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } }
+      errors?: { message?: string }[]
+    } | null
+    const raw = json?.result?.choices?.[0]?.message?.content ?? json?.result?.response
+    let text = typeof raw === 'string' ? raw : raw != null ? JSON.stringify(raw) : ''
+    if (schema && text) { try { text = JSON.stringify(tidyJson(JSON.parse(text))) } catch { text = '' } }
+    if (!res.ok || !text.trim()) {
+      const msg = json?.errors?.map((e) => e.message).filter(Boolean).join('; ') || `HTTP ${res.status}`
+      await logAiUsage({ feature, provider: 'cloudflare-ai', model: BACKUP_TEXT_MODEL, status: res.status === 429 ? 'rate_limited' : 'error', http_status: res.status, error: msg.slice(0, 300) })
+      return null
+    }
+    const usage = json?.result?.usage ?? {}
+    await logAiUsage({ feature, provider: 'cloudflare-ai', model: BACKUP_TEXT_MODEL, status: 'ok', http_status: 200, input_tokens: usage.prompt_tokens ?? null, output_tokens: usage.completion_tokens ?? null })
+    return { text, model: BACKUP_TEXT_MODEL }
+  } catch (e) {
+    await logAiUsage({ feature, provider: 'cloudflare-ai', model: BACKUP_TEXT_MODEL, status: 'unavailable', error: e instanceof Error ? e.message.slice(0, 200) : 'failed' })
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
 /** A model that answered 429 is skipped for this long (then checked again). */
 const RATE_LIMIT_COOLDOWN_MS = 10 * 60 * 1000
 
@@ -62,7 +144,9 @@ export async function geminiGenerate({
   const key = process.env.GEMINI_API_KEY
   if (!key) throw new GeminiError('GEMINI_API_KEY is not configured on the server')
   const startedAt = Date.now()
-  const remaining = () => TOTAL_BUDGET_MS - (Date.now() - startedAt)
+  // Features with a backup stop trying Gemini a little earlier, so the backup still fits.
+  const budget = backupReady(feature) ? TOTAL_BUDGET_MS - BACKUP_RESERVE_MS : TOTAL_BUDGET_MS
+  const remaining = () => budget - (Date.now() - startedAt)
 
   const bodyFor = (disableThinking: boolean) => JSON.stringify({
     system_instruction: { parts: [{ text: system }] },
@@ -185,6 +269,10 @@ export async function geminiGenerate({
       launch()  // hand over to the next model straight away
     }
   }
+
+  // Every Gemini model busy or out of quota: simple text jobs go to the free backup.
+  const backup = await backupText(feature, system, prompt, generationConfig, TOTAL_BUDGET_MS - (Date.now() - startedAt) - 1_000)
+  if (backup) return backup
 
   const allLimited = GEMINI_MODELS.every((m) => limitedModels.has(m.id) || cooling.has(m.id))
   throw new GeminiError(

@@ -31,7 +31,7 @@ const utcDayStart = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); ret
 export async function aiImagesUsedToday(db: any): Promise<number> {
   const { count } = await db.from('ai_usage_log')
     .select('id', { count: 'exact', head: true })
-    .eq('provider', 'cloudflare-ai').eq('status', 'ok').gte('created_at', utcDayStart())
+    .eq('provider', 'cloudflare-ai').eq('model', AI_IMAGE_MODEL).eq('status', 'ok').gte('created_at', utcDayStart())
   return count ?? 0
 }
 
