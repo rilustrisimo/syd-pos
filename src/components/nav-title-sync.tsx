@@ -37,6 +37,7 @@ const TITLES: Record<string, string> = {
   '/reports/ar-aging': 'AR Aging',
   '/reports/ap-aging': 'AP Aging',
   '/reports/profit-margin': 'Profit Margins',
+  '/reports/low-margin': 'Low Margin Stock',
   '/settings': 'Settings',
   '/suppliers': 'Suppliers',
   '/employees': 'Employees',
