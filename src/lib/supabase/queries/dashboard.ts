@@ -908,6 +908,11 @@ export interface PLReport {
   total_collections: number   // cash actually collected from customers
   investor_profit_share: number // investors' collected profit share on sales in the period (0 if none / not allowed)
 
+  // Loans: principal is not an expense, but it is cash out
+  loan_interest_paid: number    // already inside total_expenses
+  loan_principal_paid: number   // paid in the period (incl. early payments)
+  loan_due_unpaid: number       // installments due in the period, not yet paid
+
   // Daily trend (for chart)
   daily_trend: DailyPLPoint[]
 }
@@ -1000,11 +1005,26 @@ export async function getPLReport(dateFrom: string, dateTo: string): Promise<PLR
     .gte('payment_date', dateFrom)
     .lte('payment_date', dateTo)
 
-  const totalInterest = (interestData || []).reduce((sum, payment) => {
+  let totalInterest = 0
+  let totalLoanPaid = 0
+  for (const payment of interestData || []) {
+    totalLoanPaid += Number(payment.amount) || 0
     const schedule = payment.liability_loan_schedule as unknown as { interest_portion: number; scheduled_amount: number } | null
-    if (!schedule || !schedule.scheduled_amount) return sum
-    return sum + (payment.amount / schedule.scheduled_amount) * schedule.interest_portion
-  }, 0)
+    if (!schedule || !schedule.scheduled_amount) continue // no installment = early payment, all principal
+    totalInterest += (payment.amount / schedule.scheduled_amount) * schedule.interest_portion
+  }
+  const totalPrincipal = Math.max(0, totalLoanPaid - totalInterest)
+
+  // Installments due in the period that are still unpaid (cash still to go out)
+  const { data: dueData } = await supabase
+    .from('liability_loan_schedule')
+    .select('scheduled_amount, paid_amount, liability_loans!inner(is_deleted)')
+    .gte('due_date', dateFrom)
+    .lte('due_date', dateTo)
+    .neq('status', 'paid')
+    .eq('liability_loans.is_deleted', false)
+  const totalDueUnpaid = (dueData || []).reduce(
+    (sum, s) => sum + Math.max(0, (Number(s.scheduled_amount) || 0) - (Number(s.paid_amount) || 0)), 0)
 
   if (totalInterest > 0) {
     totalExpenses += totalInterest
@@ -1056,6 +1076,9 @@ export async function getPLReport(dateFrom: string, dateTo: string): Promise<PLR
     total_purchases:       totalPurchases,
     total_collections:     totalCollections,
     investor_profit_share: totalInvestorShare,
+    loan_interest_paid:    totalInterest,
+    loan_principal_paid:   totalPrincipal,
+    loan_due_unpaid:       totalDueUnpaid,
     daily_trend:           dailyTrend,
   }
 }

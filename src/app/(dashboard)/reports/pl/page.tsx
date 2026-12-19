@@ -27,6 +27,7 @@ import {
   ChevronDown,
   ShoppingCart,
   Wallet,
+  Landmark,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -207,10 +208,19 @@ export default function PLReportPage() {
   const isGrossProfit = (report?.gross_profit ?? 0) >= 0
 
   // Cash flow calculations
+  const principalPaid = report?.loan_principal_paid ?? 0
+  const dueUnpaid = report?.loan_due_unpaid ?? 0
   const netCashFlow = (report?.total_collections ?? 0)
     - (report?.total_purchases ?? 0)
     - (report?.total_expenses ?? 0)
+    - principalPaid
   const isPositiveCashFlow = netCashFlow >= 0
+
+  // Cash left after loans: net profit minus loan principal (interest is
+  // already an expense) and investors' share. Principal isn't an expense,
+  // so Net Profit alone hides it.
+  const cashAfterLoans = (report?.net_profit ?? 0) - (report?.investor_profit_share ?? 0) - principalPaid
+  const cashIfAllDuePaid = cashAfterLoans - dueUnpaid
 
   // Purchases vs COGS subtitle
   const purchaseDiff = (report?.total_purchases ?? 0) - (report?.cogs ?? 0)
@@ -442,6 +452,70 @@ export default function PLReportPage() {
             </CardContent>
           </Card>
 
+          {/* Cash Left After Loans */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Landmark className="h-5 w-5 text-muted-foreground" />
+                Cash Left After Loans
+              </CardTitle>
+              <CardDescription>
+                Net Profit only counts loan interest. Paying back the loan itself (principal) is not an
+                expense, but it is still cash leaving the store, so this shows what is really left.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-1 font-mono text-sm max-w-lg">
+                <div className="flex justify-between py-1">
+                  <span className="font-semibold">Net Profit</span>
+                  <span className="font-semibold">{formatCurrency(report?.net_profit ?? 0)}</span>
+                </div>
+                <div className="flex justify-between py-0.5 pl-4 text-xs text-muted-foreground">
+                  <span>(loan interest already deducted above)</span>
+                  <span>{formatCurrency(report?.loan_interest_paid ?? 0)}</span>
+                </div>
+                {(report?.investor_profit_share ?? 0) !== 0 && (
+                  <div className="flex justify-between py-1 text-muted-foreground pl-4">
+                    <span>− Investor profit share (collected)</span>
+                    <span>({formatCurrency(report?.investor_profit_share ?? 0)})</span>
+                  </div>
+                )}
+                <div className="flex justify-between py-1 text-muted-foreground pl-4">
+                  <span>− Loan principal repaid</span>
+                  <span>({formatCurrency(principalPaid)})</span>
+                </div>
+                <div className="flex justify-between py-2 border-t-2 font-bold text-base">
+                  <span className={cashAfterLoans >= 0 ? 'text-green-700' : 'text-red-700'}>
+                    = Cash Left After Loans
+                  </span>
+                  <span className={cashAfterLoans >= 0 ? 'text-green-700' : 'text-red-700'}>
+                    {formatCurrency(cashAfterLoans)}
+                  </span>
+                </div>
+                {dueUnpaid > 0 && (
+                  <>
+                    <div className="flex justify-between py-1 text-amber-700 pl-4">
+                      <span>− Installments due in this period, not yet paid</span>
+                      <span>({formatCurrency(dueUnpaid)})</span>
+                    </div>
+                    <div className="flex justify-between py-1 border-t font-semibold">
+                      <span className={cashIfAllDuePaid >= 0 ? 'text-green-700' : 'text-red-700'}>
+                        = If all due installments are paid
+                      </span>
+                      <span className={cashIfAllDuePaid >= 0 ? 'text-green-700' : 'text-red-700'}>
+                        {formatCurrency(cashIfAllDuePaid)}
+                      </span>
+                    </div>
+                  </>
+                )}
+                <p className="pt-2 font-sans text-xs text-muted-foreground">
+                  Based on profit, not collections: stock bought to keep for later and unpaid credit sales are
+                  not counted here. See Cash Flow Summary below for actual cash in and out.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+
           {/* Cash Flow Summary */}
           <Card>
             <CardHeader>
@@ -472,6 +546,10 @@ export default function PLReportPage() {
                 <div className="flex justify-between py-0.5 pl-4 text-muted-foreground">
                   <span>− Operating Expenses</span>
                   <span>({formatCurrency(report?.total_expenses ?? 0)})</span>
+                </div>
+                <div className="flex justify-between py-0.5 pl-4 text-muted-foreground">
+                  <span>− Loan principal repaid</span>
+                  <span>({formatCurrency(principalPaid)})</span>
                 </div>
                 <div className="flex justify-between py-2 border-t-2 font-bold text-base mt-1">
                   <span className={isPositiveCashFlow ? 'text-green-700' : 'text-red-700'}>
