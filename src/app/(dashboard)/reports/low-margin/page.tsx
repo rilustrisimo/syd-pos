@@ -32,7 +32,14 @@ interface MarginRow {
   profit: number         // price − cost
   margin: number         // profit ÷ price, in %
   markup: number         // profit ÷ cost, in %
+  sales: Sales3m | null  // last 3 months (whole product; shown on its main row)
 }
+
+/** Last 3 months of sales: revenue net of discounts (fees shared out), cost = COGS recorded at each sale, returns subtracted. */
+interface Sales3m { qty: number; revenue: number; cost: number; profit: number; margin: number }
+
+const SALES_DAYS = 90
+const manilaDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
 
 const PAGE = 1000
 
@@ -60,7 +67,9 @@ async function readAll<T>(query: (from: number, to: number) => Page<T>): Promise
 async function fetchMarginRows(): Promise<{ rows: MarginRow[]; noCost: number }> {
   const supabase = getClient()
 
-  const [stock, products, units] = await Promise.all([
+  const since = new Date(Date.now() - SALES_DAYS * 86400000)
+  type SalesRow = { product_id: string; quantity_sold: number; total_revenue: number; total_cost: number }
+  const [stock, products, units, sold] = await Promise.all([
     readAll<{ product_id: string; quantity_on_hand: number }>((a, b) =>
       supabase.from('branch_inventory').select('product_id, quantity_on_hand').gt('quantity_on_hand', 0).range(a, b) as unknown as Page<{ product_id: string; quantity_on_hand: number }>),
     readAll<ProductLite>((a, b) =>
@@ -71,7 +80,18 @@ async function fetchMarginRows(): Promise<{ rows: MarginRow[]; noCost: number }>
       supabase.from('product_selling_units')
         .select('id, product_id, uom_id, conversion_factor, selling_price, uom:units_of_measure(code, name)')
         .eq('is_active', true).range(a, b) as unknown as Page<SellingUnitLite>),
+    readAll<SalesRow>((a, b) =>
+      supabase.rpc('get_sales_by_product_report', { p_date_from: manilaDay(since), p_date_to: manilaDay(new Date()), p_category_id: null })
+        .range(a, b) as unknown as Page<SalesRow>),
   ])
+
+  const salesOf = new Map<string, Sales3m>()
+  for (const s of sold) {
+    const revenue = Number(s.total_revenue) || 0
+    const cost = Number(s.total_cost) || 0
+    const profit = revenue - cost
+    salesOf.set(s.product_id, { qty: Number(s.quantity_sold) || 0, revenue, cost, profit, margin: revenue > 0 ? (profit / revenue) * 100 : 0 })
+  }
 
   // Stock summed across branches, in the product's selling unit.
   const onHand = new Map<string, number>()
@@ -92,6 +112,7 @@ async function fetchMarginRows(): Promise<{ rows: MarginRow[]; noCost: number }>
       unit, is_extra_unit: extra, stock: stockQty, cost, price, profit,
       margin: price > 0 ? (profit / price) * 100 : -100,
       markup: cost > 0 ? (profit / cost) * 100 : 0,
+      sales: extra ? null : salesOf.get(p.id) ?? { qty: 0, revenue: 0, cost: 0, profit: 0, margin: 0 },
     }
   }
 
@@ -120,7 +141,8 @@ function priceFor(cost: number, targetPct: number) {
   return Math.ceil(raw / step - 1e-9) * step
 }
 
-type SortKey = 'margin' | 'profit' | 'stock' | 'gap'
+type SortKey = 'margin' | 'profit' | 'stock' | 'gap' | 'revenue' | 'gp3'
+type View = 'low' | 'lost'
 
 function SortHead({ k, active, onSort, children }: { k: SortKey; active: SortKey; onSort: (k: SortKey) => void; children: React.ReactNode }) {
   return (
@@ -139,6 +161,7 @@ export default function LowMarginPage() {
   const [showExtra, setShowExtra] = useState(true)
   const [sortKey, setSortKey] = useState<SortKey>('margin')
   const [sortAsc, setSortAsc] = useState(true)
+  const [view, setView] = useState<View>('low')
 
   const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['low-margin-stock'],
@@ -152,23 +175,27 @@ export default function LowMarginPage() {
   const flagged = useMemo(() => {
     const q = search.trim().toLowerCase()
     const list = rows.filter((r) =>
-      r.margin < threshold &&
-      (showExtra || !r.is_extra_unit) &&
+      (view === 'lost' ? !r.is_extra_unit && (r.sales?.profit ?? 0) < 0 : r.margin < threshold && (showExtra || !r.is_extra_unit)) &&
       (category === 'all' || r.category === category) &&
       (!q || r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q)))
     const val = (r: MarginRow) =>
       sortKey === 'margin' ? r.margin
       : sortKey === 'profit' ? r.profit
       : sortKey === 'stock' ? r.stock * r.cost
+      : sortKey === 'revenue' ? r.sales?.revenue ?? 0
+      : sortKey === 'gp3' ? r.sales?.profit ?? 0
       : (priceFor(r.cost, target) - r.price) * r.stock
     return list.sort((a, b) => (sortAsc ? val(a) - val(b) : val(b) - val(a)))
-  }, [rows, threshold, target, search, category, showExtra, sortKey, sortAsc])
+  }, [rows, view, threshold, target, search, category, showExtra, sortKey, sortAsc])
 
   const summary = useMemo(() => {
     const main = flagged.filter((r) => !r.is_extra_unit)
     return {
       count: flagged.length,
       losing: flagged.filter((r) => r.profit < 0).length,
+      revenue3m: main.reduce((s, r) => s + (r.sales?.revenue ?? 0), 0),
+      profit3m: main.reduce((s, r) => s + (r.sales?.profit ?? 0), 0),
+      lostCount: rows.filter((r) => !r.is_extra_unit && (r.sales?.profit ?? 0) < 0).length,
       stockValue: main.reduce((s, r) => s + r.stock * r.cost, 0),
       missed: main.reduce((s, r) => s + Math.max(0, priceFor(r.cost, target) - r.price) * r.stock, 0),
       checked: rows.filter((r) => !r.is_extra_unit).length,
@@ -177,7 +204,7 @@ export default function LowMarginPage() {
 
   const sortBy = (k: SortKey) => {
     if (sortKey === k) setSortAsc((v) => !v)
-    else { setSortKey(k); setSortAsc(k === 'margin' || k === 'profit') }
+    else { setSortKey(k); setSortAsc(k === 'margin' || k === 'profit' || k === 'gp3') }
   }
   const sh = { active: sortKey, onSort: sortBy }
 
@@ -194,19 +221,35 @@ export default function LowMarginPage() {
         </Button>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant={view === 'low' ? 'default' : 'outline'} onClick={() => setView('low')}>Low margin now</Button>
+        <Button size="sm" variant={view === 'lost' ? 'default' : 'outline'} onClick={() => setView('lost')}>
+          Lost money in last 3 months{summary.lostCount ? ` (${summary.lostCount})` : ''}
+        </Button>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <Card>
-          <CardHeader className="pb-2"><CardDescription>Below {threshold}% margin</CardDescription></CardHeader>
+          <CardHeader className="pb-2"><CardDescription>{view === 'lost' ? 'Lost money (3 mo)' : `Below ${threshold}% margin`}</CardDescription></CardHeader>
           <CardContent>
             <p className="text-2xl font-bold">{summary.count}</p>
             <p className="text-xs text-muted-foreground">of {summary.checked} in-stock products checked</p>
           </CardContent>
         </Card>
         <Card className={summary.losing ? 'border-red-300' : ''}>
-          <CardHeader className="pb-2"><CardDescription>Selling at a loss</CardDescription></CardHeader>
+          <CardHeader className="pb-2"><CardDescription>Price below cost now</CardDescription></CardHeader>
           <CardContent>
             <p className={`text-2xl font-bold ${summary.losing ? 'text-red-600' : ''}`}>{summary.losing}</p>
-            <p className="text-xs text-muted-foreground">price is below the latest cost</p>
+            <p className="text-xs text-muted-foreground">current price is below the latest cost</p>
+          </CardContent>
+        </Card>
+        <Card className={summary.profit3m < 0 ? 'border-red-300' : ''}>
+          <CardHeader className="pb-2"><CardDescription>Last 3 months, these items</CardDescription></CardHeader>
+          <CardContent>
+            <p className={`text-2xl font-bold ${summary.profit3m < 0 ? 'text-red-600' : 'text-green-600'}`}>
+              {summary.profit3m < 0 ? '−' : '+'}{formatCurrency(Math.abs(summary.profit3m))}
+            </p>
+            <p className="text-xs text-muted-foreground">gross profit on {formatCurrency(summary.revenue3m)} sales</p>
           </CardContent>
         </Card>
         <Card>
@@ -228,7 +271,7 @@ export default function LowMarginPage() {
       <Card>
         <CardContent className="pt-5">
           <div className="flex flex-wrap items-end gap-4">
-            <div className="space-y-1">
+            <div className={`space-y-1 ${view === 'lost' ? 'pointer-events-none opacity-40' : ''}`}>
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Flag margin below</p>
               <div className="flex gap-1">
                 {[0, 5, 10, 15, 20].map((t) => (
@@ -277,6 +320,7 @@ export default function LowMarginPage() {
           <CardTitle className="flex items-center gap-2"><TrendingDown className="h-5 w-5" /> Items to reprice</CardTitle>
           <CardDescription>
             Margin = (price − latest cost) ÷ price. Latest cost is the last received purchase per selling unit, including delivery.
+            Last 3 months = sales minus returns, after discounts, against the cost recorded at each sale.
             {data?.noCost ? ` ${data.noCost} in-stock product${data.noCost === 1 ? ' has' : 's have'} no cost recorded and ${data.noCost === 1 ? 'is' : 'are'} skipped.` : ''}
           </CardDescription>
         </CardHeader>
@@ -288,7 +332,9 @@ export default function LowMarginPage() {
           ) : flagged.length === 0 ? (
             <p className="py-12 text-center text-muted-foreground">
               <Percent className="mx-auto mb-2 h-8 w-8 opacity-40" />
-              No in-stock items below {threshold === 0 ? 'cost' : `${threshold}% margin`}.
+              {view === 'lost'
+                ? 'No in-stock item lost money in the last 3 months.'
+                : `No in-stock items below ${threshold === 0 ? 'cost' : `${threshold}% margin`}.`}
             </p>
           ) : (
             <div className="overflow-x-auto">
@@ -302,6 +348,9 @@ export default function LowMarginPage() {
                     <TableHead className="text-right"><SortHead k="profit" {...sh}>Profit / unit</SortHead></TableHead>
                     <TableHead className="text-right"><SortHead k="margin" {...sh}>Margin</SortHead></TableHead>
                     <TableHead className="text-right"><SortHead k="gap" {...sh}>Price for {target}%</SortHead></TableHead>
+                    <TableHead className="border-l text-right">Sold (3 mo)</TableHead>
+                    <TableHead className="text-right"><SortHead k="revenue" {...sh}>Revenue (3 mo)</SortHead></TableHead>
+                    <TableHead className="text-right"><SortHead k="gp3" {...sh}>Gross profit (3 mo)</SortHead></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -328,6 +377,26 @@ export default function LowMarginPage() {
                           <span className="font-semibold text-green-700 dark:text-green-500">{formatCurrency(suggested)}</span>
                           {suggested > r.price && <div className="text-xs text-muted-foreground">+{formatCurrency(suggested - r.price)}</div>}
                         </TableCell>
+                        {r.sales ? (
+                          <>
+                            <TableCell className="border-l text-right tabular-nums">
+                              {r.sales.qty ? `${Number(r.sales.qty.toFixed(2)).toLocaleString()} ${r.unit}` : <span className="text-muted-foreground">No sales</span>}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">{r.sales.revenue ? formatCurrency(r.sales.revenue) : '—'}</TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {r.sales.revenue || r.sales.cost ? (
+                                <>
+                                  <span className={`font-semibold ${r.sales.profit < 0 ? 'text-red-600' : 'text-green-700 dark:text-green-500'}`}>
+                                    {r.sales.profit < 0 ? '−' : '+'}{formatCurrency(Math.abs(r.sales.profit))}
+                                  </span>
+                                  {r.sales.revenue > 0 && <div className="text-xs text-muted-foreground">{r.sales.margin.toFixed(1)}% margin</div>}
+                                </>
+                              ) : '—'}
+                            </TableCell>
+                          </>
+                        ) : (
+                          <TableCell colSpan={3} className="border-l text-center text-xs text-muted-foreground">counted on the main unit row</TableCell>
+                        )}
                       </TableRow>
                     )
                   })}
