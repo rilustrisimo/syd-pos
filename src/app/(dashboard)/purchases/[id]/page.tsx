@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { useState, useRef, type ComponentProps } from 'react'
+import { FixCostDialog } from '@/components/purchases/fix-cost-dialog'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -77,7 +78,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Label } from '@/components/ui/label'
-import { TrendingUp, TrendingDown, Minus, CheckCheck, RotateCcw, PiggyBank } from 'lucide-react'
+import { TrendingUp, TrendingDown, Minus, CheckCheck, RotateCcw, PiggyBank, Pencil } from 'lucide-react'
 import { TagInvestmentDialog } from '@/components/investments/tag-investment-dialog'
 import { POInvestorsCard, LineInvestorTags } from '@/components/investments/po-investors'
 import { usePOInvestmentShares } from '@/hooks/useInvestments'
@@ -135,6 +136,7 @@ export default function PurchaseOrderDetailPage() {
   // Investment" (no automatic prompt after receiving, to avoid mistakes).
   const isAdmin = user?.role === 'admin'
   const [isTagOpen, setIsTagOpen] = useState(false)
+  const [fixCostLine, setFixCostLine] = useState<ComponentProps<typeof FixCostDialog>['line']>(null)
   const { data: investorShares = [] } = usePOInvestmentShares(poId, isAdmin)
 
   if (isLoading) {
@@ -615,7 +617,29 @@ export default function PurchaseOrderDetailPage() {
                             </div>
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {formatCurrency(line.unit_cost)}
+                            <div className="flex items-center justify-end gap-1">
+                              {formatCurrency(line.unit_cost)}
+                              {isAdmin && received > 0 && (
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-7 w-7"
+                                  title="Fix unit cost"
+                                  aria-label="Fix unit cost"
+                                  onClick={() =>
+                                    setFixCostLine({
+                                      id: line.id,
+                                      productName: (line.product as any)?.name ?? '',
+                                      uomCode: (line.uom as any)?.code,
+                                      unitCost: Number(line.unit_cost),
+                                      quantityOrdered: ordered,
+                                    })
+                                  }
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
+                            </div>
                           </TableCell>
                           <TableCell className="text-right font-mono font-semibold">
                             {formatCurrency(ordered * Number(line.unit_cost))}
@@ -1165,6 +1189,9 @@ export default function PurchaseOrderDetailPage() {
 
       {isAdmin && (
         <TagInvestmentDialog poId={poId} open={isTagOpen} onOpenChange={setIsTagOpen} />
+      )}
+      {isAdmin && (
+        <FixCostDialog poId={poId} line={fixCostLine} onClose={() => setFixCostLine(null)} />
       )}
 
       {/* Hidden PO Print Template */}
