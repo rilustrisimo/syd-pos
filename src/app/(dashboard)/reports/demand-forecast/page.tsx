@@ -435,6 +435,15 @@ function ForecastTable({
                   <TableCell className="py-2">
                     <div className="font-medium text-sm leading-tight">{item.product_name}</div>
                     <div className="text-xs text-muted-foreground font-mono">{item.product_code} · {item.category_name}</div>
+                    {!item.members && (
+                      <div className="mt-1">
+                        <span
+                          className={`text-[11px] px-1.5 py-0.5 rounded border ${item.current_stock <= 0 ? 'border-red-200 bg-red-50 text-red-700' : 'bg-muted/50 text-muted-foreground'}`}
+                        >
+                          Stock · {item.current_stock.toLocaleString(undefined, { maximumFractionDigits: 1 })} {item.uom_code}
+                        </span>
+                      </div>
+                    )}
                     {item.members && (
                       <div className="mt-1 flex flex-wrap gap-1">
                         {item.members.map(m => (
