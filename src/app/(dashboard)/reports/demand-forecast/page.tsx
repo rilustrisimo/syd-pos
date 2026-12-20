@@ -67,7 +67,6 @@ function groupBrands(raw: ForecastRaw[]): ForecastRaw[] {
   const out: ForecastRaw[] = []
   for (const r of raw) {
     const t = productTypeOf(r.product_name)
-    if (!t) { out.push(r); continue }
     const key = `${t.key}|${r.uom_code}`
     const list = groups.get(key)
     if (list) list.push(r)
@@ -81,7 +80,7 @@ function groupBrands(raw: ForecastRaw[]): ForecastRaw[] {
     const sigma = Math.sqrt(sum(r => r.demand_stddev_daily ** 2))
     const costWeight = sum(r => r.avg_daily_demand) || sum(r => Math.max(0, r.current_stock)) || list.length
     const latest_cogs = sum(r => r.latest_cogs * (add > 0 ? r.avg_daily_demand : (sum(x => Math.max(0, x.current_stock)) > 0 ? Math.max(0, r.current_stock) : 1))) / costWeight
-    const label = productTypeOf(list[0].product_name)!.label
+    const label = productTypeOf(list[0].product_name).label
     const lastSale = list.map(r => r.last_sale_date).filter(Boolean).sort().pop() ?? null
     out.push({
       product_id:            `type:${key}`,
