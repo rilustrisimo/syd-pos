@@ -21,10 +21,12 @@ import {
   AlertTriangle, TrendingUp, TrendingDown, Minus,
   Loader2, RefreshCw, Search, ArrowUpDown,
   ShoppingCart, Info, PackageX, CheckCircle, Package,
-  Zap, Download, ChevronDown, ChevronUp,
+  Zap, Download, ChevronDown, ChevronUp, ClipboardCopy,
 } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils/formatting'
 import { productTypeOf, brandOf } from '@/lib/utils/product-type'
+import { buildOrderListText, SUPPLIER_LOOKBACK_DAYS } from '@/lib/purchasing/order-list'
+import { toast } from 'sonner'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -51,7 +53,7 @@ interface ForecastRaw {
   po_count_last_90d: number
   abc_class: 'A' | 'B' | 'C'
   /** Set on a grouped row: the brands it adds up */
-  members?: { name: string; brand: string; stock: number; add: number }[]
+  members?: { id: string; name: string; brand: string; stock: number; add: number }[]
 }
 
 // ── Group brands ──────────────────────────────────────────────────────────────
@@ -106,7 +108,7 @@ function groupBrands(raw: ForecastRaw[]): ForecastRaw[] {
       abc_class:             list.reduce((b, r) => abcRank[r.abc_class] < abcRank[b] ? r.abc_class : b, 'C' as 'A' | 'B' | 'C'),
       members: [...list]
         .sort((a, b) => b.avg_daily_demand - a.avg_daily_demand)
-        .map(r => ({ name: r.product_name, brand: brandOf(r.product_name), stock: r.current_stock, add: r.avg_daily_demand })),
+        .map(r => ({ id: r.product_id, name: r.product_name, brand: brandOf(r.product_name), stock: r.current_stock, add: r.avg_daily_demand })),
     })
   }
   return out
@@ -293,12 +295,15 @@ function ForecastTable({
   leadTime,
   serviceLevel,
   forecastDays,
+  listName,
 }: {
   items: ForecastItem[]
   leadTime: number
   serviceLevel: 95 | 99
   forecastDays: number
+  listName: string
 }) {
+  const [copying, setCopying] = useState(false)
   const [search,         setSearch]         = useState('')
   const [statusFilter,   setStatusFilter]   = useState<string>('all')
   const [categoryFilter, setCategoryFilter] = useState<string>('all')
@@ -368,6 +373,48 @@ function ForecastTable({
           </Button>
         )}
         <span className="text-xs text-muted-foreground ml-auto">{filtered.length} products</span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              size="sm" variant="outline" className="h-8 text-xs gap-1.5"
+              disabled={copying || filtered.length === 0}
+              onClick={async () => {
+                setCopying(true)
+                try {
+                  const statusLabel = statusFilter === 'all' ? '' : STATUS_CFG[statusFilter as StatusType]?.label
+                  const title = [listName, statusLabel, categoryFilter === 'all' ? '' : categoryFilter, search ? `“${search}”` : '']
+                    .filter(Boolean).join(' · ')
+                  const res = await buildOrderListText(
+                    filtered.map(i => ({
+                      name: i.product_name,
+                      qty: i.suggested_order_qty,
+                      uom: i.uom_code,
+                      products: i.members ? i.members.map(m => ({ id: m.id, name: m.name })) : [{ id: i.product_id, name: i.product_name }],
+                    })),
+                    title,
+                  )
+                  if (res.count === 0) { toast.info('Nothing to order in this list'); return }
+                  await navigator.clipboard.writeText(res.text)
+                  toast.success(
+                    `Copied ${res.count} item${res.count > 1 ? 's' : ''} under ${res.suppliers} supplier${res.suppliers > 1 ? 's' : ''}` +
+                    (res.skipped ? ` · ${res.skipped} with nothing to order left out` : '')
+                  )
+                } catch (err) {
+                  toast.error((err as { message?: string })?.message || 'Could not copy the order list')
+                } finally {
+                  setCopying(false)
+                }
+              }}
+            >
+              {copying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
+              Copy order list
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-xs">
+            Copies the products in this list (with your filters) as text, under the supplier with the lowest unit price
+            in the last {SUPPLIER_LOOKBACK_DAYS} days of POs, with the suggested order qty. Items with nothing to order are left out.
+          </TooltipContent>
+        </Tooltip>
       </div>
 
       {/* Table */}
@@ -866,6 +913,7 @@ export default function DemandForecastPage() {
                   </CardHeader>
                   <CardContent className="pt-4">
                     <ForecastTable
+                      listName="Fast movers"
                       items={fastMovers}
                       leadTime={leadTime}
                       serviceLevel={serviceLevel}
@@ -885,6 +933,7 @@ export default function DemandForecastPage() {
                   </CardHeader>
                   <CardContent className="pt-4">
                     <ForecastTable
+                      listName="All products"
                       items={allItems}
                       leadTime={leadTime}
                       serviceLevel={serviceLevel}
