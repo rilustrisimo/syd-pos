@@ -409,6 +409,7 @@ function ForecastTable({
                       qty: i.suggested_order_qty,
                       uom: i.uom_code,
                       products: i.members ? i.members.map(m => ({ id: m.id, name: m.name })) : [{ id: i.product_id, name: i.product_name }],
+                      velocity: i.velocity_score,
                     })),
                     title,
                   )

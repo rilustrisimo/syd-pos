@@ -11,6 +11,8 @@ export interface OrderListItem {
   uom: string
   /** One id, or every brand's id for a grouped row */
   products: { id: string; name: string }[]
+  /** How fast it moves (higher = sells more often); orders the no-supplier section */
+  velocity?: number
 }
 
 interface Best { supplier: string; costPerUnit: number; productId: string }
@@ -104,7 +106,10 @@ export async function buildOrderListText(items: OrderListItem[], title: string) 
 
   const NONE = `No purchase in the last ${SUPPLIER_LOOKBACK_DAYS} days`
   const bySupplier = new Map<string, string[]>()
-  for (const item of toOrder) {
+  // Fastest movers first, so the no-supplier section reads most important first
+  // (supplier sections keep this order too).
+  const ordered = [...toOrder].sort((a, b) => (b.velocity ?? 0) - (a.velocity ?? 0))
+  for (const item of ordered) {
     // For a grouped row, the cheapest brand wins and is named on the list.
     let pick: Best | undefined
     for (const p of item.products) {
