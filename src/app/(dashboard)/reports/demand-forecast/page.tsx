@@ -26,6 +26,7 @@ import {
 import { formatCurrency } from '@/lib/utils/formatting'
 import { productTypeOf, brandOf } from '@/lib/utils/product-type'
 import { buildOrderListText, SUPPLIER_LOOKBACK_DAYS } from '@/lib/purchasing/order-list'
+import { fetchOnOrderBase } from '@/lib/purchasing/on-order'
 import { toast } from 'sonner'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -52,6 +53,8 @@ interface ForecastRaw {
   po_count_total: number
   po_count_last_90d: number
   abc_class: 'A' | 'B' | 'C'
+  /** Still to arrive on open POs (draft/sent/confirmed/partly received), base units */
+  on_order: number
   /** Set on a grouped row: the brands it adds up */
   members?: { id: string; name: string; brand: string; stock: number; add: number }[]
 }
@@ -105,6 +108,7 @@ function groupBrands(raw: ForecastRaw[]): ForecastRaw[] {
       txn_count_prior_30d:   sum(r => r.txn_count_prior_30d),
       po_count_total:        sum(r => r.po_count_total),
       po_count_last_90d:     sum(r => r.po_count_last_90d),
+      on_order:              sum(r => r.on_order),
       abc_class:             list.reduce((b, r) => abcRank[r.abc_class] < abcRank[b] ? r.abc_class : b, 'C' as 'A' | 'B' | 'C'),
       members: [...list]
         .sort((a, b) => b.avg_daily_demand - a.avg_daily_demand)
@@ -160,10 +164,16 @@ async function fetchForecastData(): Promise<ForecastRaw[]> {
     po_count_total:       Number(r.po_count_total        || 0),
     po_count_last_90d:    Number(r.po_count_last_90d     || 0),
     abc_class:            (r.abc_class || 'C') as 'A' | 'B' | 'C',
+    on_order:             0,
   }))
 }
 
 // ── Derive ────────────────────────────────────────────────────────────────────
+
+/** Demand is averaged over this many recent days (sold_last_30d + sold_prior_30d). */
+const RECENT_DAYS = 60
+/** Safety stock never exceeds this many days of demand. */
+const MAX_BUFFER_DAYS = 7
 
 function deriveItems(
   raw: ForecastRaw[],
@@ -188,7 +198,10 @@ function deriveItems(
   const p40 = n > 0 ? scores[Math.floor(n * 0.40)] : 0
 
   return raw.map(r => {
-    const add    = r.avg_daily_demand
+    // Demand = average of the last 60 days (or since the first sale if newer),
+    // not the lifetime average, so a slowdown lowers the order.
+    const recentDays = Math.max(1, Math.min(RECENT_DAYS, r.days_since_first_sale || RECENT_DAYS))
+    const add    = (r.sold_last_30d + r.sold_prior_30d) / recentDays
     const sigma  = r.demand_stddev_daily
 
     // Combined velocity score for this product
@@ -202,11 +215,15 @@ function deriveItems(
     else if (velocity_score >= p40)        velocity_class = 'medium'
     else                                   velocity_class = 'low'
 
-    const safety_stock     = Z * sigma * Math.sqrt(leadTimeDays)
+    // Buffer for sales swings, capped at 7 days of demand so bulk/lumpy
+    // items don't pile up stock.
+    const safety_stock     = Math.min(Z * sigma * Math.sqrt(leadTimeDays), add * MAX_BUFFER_DAYS)
     const reorder_point    = add * leadTimeDays + safety_stock
     const days_to_stockout = add > 0 ? r.current_stock / add : 99999
+    // What we'll have once open POs arrive
+    const position         = r.current_stock + r.on_order
     const suggested_order_qty = add > 0
-      ? Math.max(0, add * forecastDays + safety_stock - r.current_stock)
+      ? Math.max(0, add * forecastDays + safety_stock - position)
       : 0
 
     const trend_pct = r.sold_prior_30d > 0
@@ -215,16 +232,18 @@ function deriveItems(
     const trend_dir = trend_pct > 5 ? 'up' : trend_pct < -5 ? 'down' : 'flat'
 
     let status: StatusType
+    const positionDays = add > 0 ? position / add : 99999
     if (add === 0 && r.total_units_sold === 0)       status = 'no_movement'
-    else if (r.current_stock <= 0 || r.current_stock < reorder_point) status = 'critical'
-    else if (days_to_stockout <= leadTimeDays * 2)   status = 'warning'
-    else if (r.current_stock > reorder_point * 3)    status = 'excess'
+    else if (position <= 0 || position < reorder_point) status = 'critical'
+    else if (positionDays <= leadTimeDays * 2)       status = 'warning'
+    else if (position > reorder_point * 3)           status = 'excess'
     else                                              status = 'ok'
 
     const stock_ratio = reorder_point > 0 ? r.current_stock / reorder_point : 99
 
     return {
       ...r,
+      avg_daily_demand: add,
       velocity_class,
       velocity_score,
       safety_stock,
@@ -482,6 +501,13 @@ function ForecastTable({
                   <TableCell className="py-2">
                     <div className="font-medium text-sm leading-tight">{item.product_name}</div>
                     <div className="text-xs text-muted-foreground font-mono">{item.product_code} · {item.category_name}</div>
+                    {item.on_order > 0 && (
+                      <div className="mt-1">
+                        <span className="text-[11px] px-1.5 py-0.5 rounded border border-blue-200 bg-blue-50 text-blue-700">
+                          On order · {item.on_order.toLocaleString(undefined, { maximumFractionDigits: 1 })} {item.uom_code}
+                        </span>
+                      </div>
+                    )}
                     {!item.members && (
                       <div className="mt-1">
                         <span
@@ -622,9 +648,19 @@ export default function DemandForecastPage() {
     staleTime: 10 * 60 * 1000,
   })
 
+  const { data: onOrder } = useQuery({
+    queryKey: ['demand-forecast-on-order'],
+    queryFn:  fetchOnOrderBase,
+    staleTime: 5 * 60 * 1000,
+  })
+  const rawWithOrders = useMemo(
+    () => onOrder ? rawItems.map(r => ({ ...r, on_order: onOrder.get(r.product_id) ?? 0 })) : rawItems,
+    [rawItems, onOrder],
+  )
+
   const items = useMemo(
-    () => deriveItems(groupByType ? groupBrands(rawItems) : rawItems, leadTime, Z, forecastDays),
-    [rawItems, groupByType, leadTime, Z, forecastDays],
+    () => deriveItems(groupByType ? groupBrands(rawWithOrders) : rawWithOrders, leadTime, Z, forecastDays),
+    [rawWithOrders, groupByType, leadTime, Z, forecastDays],
   )
 
   // Fast movers = high + medium velocity, sorted by velocity score DESC
@@ -669,7 +705,7 @@ export default function DemandForecastPage() {
     const toExport = source.filter(i => i.status === 'critical' || i.status === 'warning')
     if (toExport.length === 0) return
 
-    const headers = ['Code','Product','Category','Velocity','Days Left','Current Stock','Order Qty','UOM','Est. Cost','Status','Txns (30d)']
+    const headers = ['Code','Product','Category','Velocity','Days Left','Current Stock','On Order','Order Qty','UOM','Est. Cost','Status','Txns (30d)']
     const rows = toExport.map(i => [
       i.product_code,
       i.product_name,
@@ -677,6 +713,7 @@ export default function DemandForecastPage() {
       VEL_CFG[i.velocity_class].label,
       i.days_to_stockout >= 9999 ? '—' : Math.round(i.days_to_stockout),
       i.current_stock.toFixed(2),
+      i.on_order.toFixed(2),
       Math.ceil(i.suggested_order_qty),
       i.uom_code,
       i.reorder_value.toFixed(2),
@@ -955,9 +992,10 @@ export default function DemandForecastPage() {
                 </div>
                 <div>
                   <p className="font-semibold text-foreground text-xs uppercase tracking-wide mb-1.5">Reorder Formula</p>
+                  <p><strong>Avg/Day</strong> = units sold in the last {RECENT_DAYS} days ÷ {RECENT_DAYS}</p>
                   <p><strong>Reorder Point</strong> = (Avg/Day × {leadTime}d) + Safety Stock</p>
-                  <p><strong>Safety Stock</strong> = {serviceLevel === 95 ? '1.65' : '2.33'} × std dev × √{leadTime}</p>
-                  <p><strong>Order Qty</strong> = ({forecastDays}d × Avg/Day) + Safety − on hand</p>
+                  <p><strong>Safety Stock</strong> = {serviceLevel === 95 ? '1.65' : '2.33'} × std dev × √{leadTime}, max {MAX_BUFFER_DAYS} days of Avg/Day</p>
+                  <p><strong>Order Qty</strong> = ({forecastDays}d × Avg/Day) + Safety − on hand − on order (open POs)</p>
                 </div>
                 <div>
                   <p className="font-semibold text-foreground text-xs uppercase tracking-wide mb-1.5">Stock Health Bar</p>
