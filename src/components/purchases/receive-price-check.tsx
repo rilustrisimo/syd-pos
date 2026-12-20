@@ -149,8 +149,8 @@ export function ReceivePriceCheckDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onCancel()}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="sm:max-w-4xl max-h-[90vh] flex flex-col">
+        <DialogHeader className="shrink-0">
           <DialogTitle>Check prices before receiving</DialogTitle>
           <DialogDescription>
             Cost below is the PO cost per selling unit, including the delivery share.
@@ -158,7 +158,7 @@ export function ReceivePriceCheckDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
           {checks.length === 0 && (
             <p className="text-sm text-green-700">All prices look fine now. You can receive.</p>
           )}
@@ -168,7 +168,7 @@ export function ReceivePriceCheckDialog({
         </div>
 
         {blocked.length === 0 && low.length > 0 && (
-          <label className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:bg-amber-950/30">
+          <label className="shrink-0 flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:bg-amber-950/30">
             <Checkbox checked={confirmed} onCheckedChange={(v) => setConfirmed(v === true)} className="mt-0.5" />
             <span>
               I checked these prices. Receive anyway with {low.length === 1 ? 'this item' : 'these items'} under{' '}
@@ -177,7 +177,7 @@ export function ReceivePriceCheckDialog({
           </label>
         )}
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           <Button variant="outline" onClick={onCancel} disabled={receiving}>Cancel</Button>
           <Button onClick={onProceed} disabled={!canReceive || receiving}>
             {receiving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

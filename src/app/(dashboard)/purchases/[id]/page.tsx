@@ -819,7 +819,7 @@ export default function PurchaseOrderDetailPage() {
 
       {/* Receive Line Dialog */}
       <Dialog open={isReceiveDialogOpen} onOpenChange={setIsReceiveDialogOpen}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Receive Items</DialogTitle>
             <DialogDescription>
@@ -937,18 +937,19 @@ export default function PurchaseOrderDetailPage() {
 
       {/* Receive All Confirmation */}
       <AlertDialog open={isReceiveAllDialogOpen} onOpenChange={setIsReceiveAllDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
+        <AlertDialogContent className="data-[size=default]:sm:max-w-4xl max-h-[90vh] flex flex-col">
+          <AlertDialogHeader className="shrink-0">
             <AlertDialogTitle>Receive All Items</AlertDialogTitle>
             <AlertDialogDescription>
               This will mark all remaining items as received and update inventory and product
               pricing. Any price changes will be reviewed per item before applying.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <div className="space-y-4">
+          <div className="flex-1 min-h-0 flex flex-col gap-4">
             {po.lines && (
-              <div className="text-sm space-y-2">
-                <div className="font-medium">Items to receive:</div>
+              <div className="text-sm flex-1 min-h-0 flex flex-col gap-2">
+                <div className="font-medium shrink-0">Items to receive:</div>
+                <div className="min-h-0 overflow-y-auto border rounded-md px-3">
                 {po.lines
                   .filter(l => Number(l.quantity_received) < Number(l.quantity_ordered))
                   .map(line => {
@@ -959,7 +960,7 @@ export default function PurchaseOrderDetailPage() {
                       Number((line.product as any)?.markup_percentage || 0)
                     )
                     return (
-                      <div key={line.id} className="flex items-center justify-between py-1 border-b last:border-0">
+                      <div key={line.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2 border-b last:border-0">
                         <div>
                           <span className="font-medium">{(line.product as any)?.name}</span>
                           <span className="text-muted-foreground ml-2">x{remaining}</span>
@@ -972,9 +973,10 @@ export default function PurchaseOrderDetailPage() {
                       </div>
                     )
                   })}
+                </div>
               </div>
             )}
-            <div className="space-y-2">
+            <div className="space-y-2 shrink-0">
               <Label htmlFor="receiveDate">Actual Delivery Date *</Label>
               <Input
                 id="receiveDate"
@@ -987,7 +989,7 @@ export default function PurchaseOrderDetailPage() {
               </p>
             </div>
           </div>
-          <AlertDialogFooter>
+          <AlertDialogFooter className="shrink-0">
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleReceiveAll}
@@ -1012,7 +1014,7 @@ export default function PurchaseOrderDetailPage() {
           if (!open) setPriceReviewItems([])
         }}
       >
-        <DialogContent className="w-full max-w-4xl max-h-[90vh] flex flex-col">
+        <DialogContent className="w-full sm:max-w-5xl max-h-[90vh] flex flex-col">
           <DialogHeader className="shrink-0">
             <DialogTitle>Review Pricing Changes</DialogTitle>
             <DialogDescription>
