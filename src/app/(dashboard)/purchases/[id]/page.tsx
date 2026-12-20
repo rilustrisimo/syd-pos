@@ -2,6 +2,13 @@
 
 import { useState, useRef, type ComponentProps } from 'react'
 import { FixCostDialog } from '@/components/purchases/fix-cost-dialog'
+import {
+  ReceivePriceCheckDialog,
+  checkLineMargin,
+  deliveryShareOf,
+  useSellingUnitMap,
+  type CheckLine,
+} from '@/components/purchases/receive-price-check'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -137,6 +144,11 @@ export default function PurchaseOrderDetailPage() {
   const isAdmin = user?.role === 'admin'
   const [isTagOpen, setIsTagOpen] = useState(false)
   const [fixCostLine, setFixCostLine] = useState<ComponentProps<typeof FixCostDialog>['line']>(null)
+  // Price check before receiving: blocks selling below cost, confirms < 10% margin
+  const [priceCheck, setPriceCheck] = useState<null | 'single' | 'all'>(null)
+  const { data: sellingUnits = new Map<string, number>() } = useSellingUnitMap(
+    (po?.lines ?? []).map((l) => l.product_id)
+  )
   const { data: investorShares = [] } = usePOInvestmentShares(poId, isAdmin)
 
   if (isLoading) {
@@ -249,7 +261,27 @@ export default function PurchaseOrderDetailPage() {
     setIsReceiveDialogOpen(true)
   }
 
+  const marginIssues = (lines: CheckLine[]) => {
+    const share = deliveryShareOf((po.lines ?? []) as unknown as CheckLine[], Number((po as any).delivery_charge || 0))
+    return lines.some((l) => checkLineMargin(l, share, sellingUnits).status !== 'ok')
+  }
+
   const handleReceive = async () => {
+    if (!receivingLine || !user?.id) return
+    if (receiveQuantity <= 0) {
+      toast.error('Quantity must be greater than 0')
+      return
+    }
+    const liveLine = po.lines?.find((l) => l.id === receivingLine.id)
+    if (liveLine && marginIssues([liveLine as unknown as CheckLine])) {
+      setIsReceiveDialogOpen(false)
+      setPriceCheck('single')
+      return
+    }
+    await doReceive()
+  }
+
+  const doReceive = async () => {
     if (!receivingLine || !user?.id) return
 
     if (receiveQuantity <= 0) {
@@ -272,6 +304,7 @@ export default function PurchaseOrderDetailPage() {
       })
       toast.success(`Received ${receiveQuantity} units of ${receivingLine.product?.name}`)
       setIsReceiveDialogOpen(false)
+      setPriceCheck(null)
       const receivedLine = receivingLine
       setReceivingLine(null)
       openPriceReview([receivedLine])
@@ -280,13 +313,27 @@ export default function PurchaseOrderDetailPage() {
     }
   }
 
+  const unreceivedLines = () =>
+    (po.lines || []).filter((line) => Number(line.quantity_received) < Number(line.quantity_ordered))
+
   const handleReceiveAll = async () => {
+    if (!user?.id) return
+    if (marginIssues(unreceivedLines() as unknown as CheckLine[])) {
+      setIsReceiveAllDialogOpen(false)
+      setPriceCheck('all')
+      return
+    }
+    await doReceiveAll()
+  }
+
+  const doReceiveAll = async () => {
     if (!user?.id) return
 
     try {
       await receiveAllMutation.mutateAsync({ poId, userId: user.id, receiveDate })
       toast.success('All items received. Review pricing updates.')
       setIsReceiveAllDialogOpen(false)
+      setPriceCheck(null)
       const remainingLines = (po.lines || []).filter(
         (line) => Number(line.quantity_received) < Number(line.quantity_ordered)
       )
@@ -1190,6 +1237,23 @@ export default function PurchaseOrderDetailPage() {
       {isAdmin && (
         <TagInvestmentDialog poId={poId} open={isTagOpen} onOpenChange={setIsTagOpen} />
       )}
+      <ReceivePriceCheckDialog
+        key={priceCheck ?? 'closed'}
+        open={priceCheck != null}
+        poId={poId}
+        lines={
+          (priceCheck === 'single'
+            ? (po.lines ?? []).filter((l) => l.id === receivingLine?.id)
+            : unreceivedLines()) as unknown as CheckLine[]
+        }
+        allLines={(po.lines ?? []) as unknown as CheckLine[]}
+        deliveryCharge={Number((po as any).delivery_charge || 0)}
+        sellingUnits={sellingUnits}
+        isAdmin={isAdmin}
+        receiving={receiveMutation.isPending || receiveAllMutation.isPending}
+        onProceed={() => (priceCheck === 'single' ? doReceive() : doReceiveAll())}
+        onCancel={() => setPriceCheck(null)}
+      />
       {isAdmin && (
         <FixCostDialog poId={poId} line={fixCostLine} onClose={() => setFixCostLine(null)} />
       )}
