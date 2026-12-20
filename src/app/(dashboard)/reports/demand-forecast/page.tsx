@@ -24,6 +24,7 @@ import {
   Zap, Download, ChevronDown, ChevronUp,
 } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils/formatting'
+import { productTypeOf, brandOf } from '@/lib/utils/product-type'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -49,6 +50,67 @@ interface ForecastRaw {
   po_count_total: number
   po_count_last_90d: number
   abc_class: 'A' | 'B' | 'C'
+  /** Set on a grouped row: the brands it adds up */
+  members?: { name: string; brand: string; stock: number; add: number }[]
+}
+
+// ── Group brands ──────────────────────────────────────────────────────────────
+
+/**
+ * Adds up the same item from different brands (same type and unit) into one
+ * row, so reorder needs show per item, not per brand. Products with no
+ * brand-mate are left as they are. Demand std-dev combines as √Σσ²
+ * (brands treated as independent).
+ */
+function groupBrands(raw: ForecastRaw[]): ForecastRaw[] {
+  const groups = new Map<string, ForecastRaw[]>()
+  const out: ForecastRaw[] = []
+  for (const r of raw) {
+    const t = productTypeOf(r.product_name)
+    if (!t) { out.push(r); continue }
+    const key = `${t.key}|${r.uom_code}`
+    const list = groups.get(key)
+    if (list) list.push(r)
+    else groups.set(key, [r])
+  }
+  const abcRank = { A: 0, B: 1, C: 2 } as const
+  for (const [key, list] of groups) {
+    if (list.length === 1) { out.push(list[0]); continue }
+    const sum = (f: (r: ForecastRaw) => number) => list.reduce((s, r) => s + f(r), 0)
+    const add = sum(r => r.avg_daily_demand)
+    const sigma = Math.sqrt(sum(r => r.demand_stddev_daily ** 2))
+    const costWeight = sum(r => r.avg_daily_demand) || sum(r => Math.max(0, r.current_stock)) || list.length
+    const latest_cogs = sum(r => r.latest_cogs * (add > 0 ? r.avg_daily_demand : (sum(x => Math.max(0, x.current_stock)) > 0 ? Math.max(0, r.current_stock) : 1))) / costWeight
+    const label = productTypeOf(list[0].product_name)!.label
+    const lastSale = list.map(r => r.last_sale_date).filter(Boolean).sort().pop() ?? null
+    out.push({
+      product_id:            `type:${key}`,
+      product_code:          `${list.length} brands`,
+      product_name:          label,
+      category_name:         list[0].category_name,
+      uom_code:              list[0].uom_code,
+      latest_cogs,
+      current_stock:         sum(r => r.current_stock),
+      total_units_sold:      sum(r => r.total_units_sold),
+      avg_daily_demand:      add,
+      demand_stddev_daily:   sigma,
+      cv:                    add > 0 ? sigma / add : 0,
+      days_since_first_sale: Math.max(...list.map(r => r.days_since_first_sale)),
+      last_sale_date:        lastSale,
+      sold_last_30d:         sum(r => r.sold_last_30d),
+      sold_prior_30d:        sum(r => r.sold_prior_30d),
+      transaction_count:     sum(r => r.transaction_count),
+      txn_count_last_30d:    sum(r => r.txn_count_last_30d),
+      txn_count_prior_30d:   sum(r => r.txn_count_prior_30d),
+      po_count_total:        sum(r => r.po_count_total),
+      po_count_last_90d:     sum(r => r.po_count_last_90d),
+      abc_class:             list.reduce((b, r) => abcRank[r.abc_class] < abcRank[b] ? r.abc_class : b, 'C' as 'A' | 'B' | 'C'),
+      members: [...list]
+        .sort((a, b) => b.avg_daily_demand - a.avg_daily_demand)
+        .map(r => ({ name: r.product_name, brand: brandOf(r.product_name), stock: r.current_stock, add: r.avg_daily_demand })),
+    })
+  }
+  return out
 }
 
 type VelocityClass = 'high' | 'medium' | 'low' | 'none'
@@ -374,6 +436,19 @@ function ForecastTable({
                   <TableCell className="py-2">
                     <div className="font-medium text-sm leading-tight">{item.product_name}</div>
                     <div className="text-xs text-muted-foreground font-mono">{item.product_code} · {item.category_name}</div>
+                    {item.members && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {item.members.map(m => (
+                          <span
+                            key={m.name}
+                            title={`${m.name}: ${m.stock.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${item.uom_code} in stock, ~${m.add.toFixed(1)}/day`}
+                            className={`text-[11px] px-1.5 py-0.5 rounded border ${m.stock <= 0 ? 'border-red-200 bg-red-50 text-red-700' : 'bg-muted/50 text-muted-foreground'}`}
+                          >
+                            {m.brand} · {m.stock.toLocaleString(undefined, { maximumFractionDigits: 1 })}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </TableCell>
 
                   {/* Velocity */}
@@ -482,6 +557,7 @@ export default function DemandForecastPage() {
   const [forecastDays,    setForecastDays]    = useState(30)
   const [settingsOpen,    setSettingsOpen]    = useState(false)
   const [activeTab,       setActiveTab]       = useState('fast-movers')
+  const [groupByType,     setGroupByType]     = useState(false)
 
   const Z = serviceLevel === 95 ? 1.65 : 2.33
 
@@ -492,8 +568,8 @@ export default function DemandForecastPage() {
   })
 
   const items = useMemo(
-    () => deriveItems(rawItems, leadTime, Z, forecastDays),
-    [rawItems, leadTime, Z, forecastDays],
+    () => deriveItems(groupByType ? groupBrands(rawItems) : rawItems, leadTime, Z, forecastDays),
+    [rawItems, groupByType, leadTime, Z, forecastDays],
   )
 
   // Fast movers = high + medium velocity, sorted by velocity score DESC
@@ -572,6 +648,18 @@ export default function DemandForecastPage() {
             </p>
           </div>
           <div className="flex gap-2 shrink-0">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button onClick={() => setGroupByType(g => !g)} variant={groupByType ? 'default' : 'outline'} size="sm">
+                  <Package className="mr-1.5 h-4 w-4" />
+                  {groupByType ? 'Grouped by type' : 'Group brands'}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs">
+                Adds up the same item from different brands (e.g. all Skim Coat 20kg) into one row with combined stock and
+                demand. The brand is the CAPITALISED first word(s) of the name; sizes, colours and units stay separate.
+              </TooltipContent>
+            </Tooltip>
             <Button onClick={exportCSV} variant="outline" size="sm" disabled={isLoading || summary.fm_critical + summary.fm_warning === 0}>
               <Download className="mr-1.5 h-4 w-4" />
               Export Reorder List
