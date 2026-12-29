@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { PrintDesignsPanel } from '@/components/print/print-designs-panel'
 import { useCreateQrLink, useQrLinks, useToggleQrLink } from '@/hooks/useQrLinks'
 import { useAllActiveReferrers } from '@/hooks/useReferrers'
 import { CHANNEL_TEMPLATE, PRINT_TEMPLATES, QR_CHANNEL_LABELS, QR_TARGETS, qrTargetUrl, type PrintTemplate, type QrChannel } from '@/lib/print-kit'
@@ -47,8 +48,10 @@ export default function PrintKitPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2"><QrCode className="w-6 h-6" /> Print kit</h1>
-        <p className="text-sm text-slate-500">Calling cards, flyers, a tarpaulin and truck stickers with the store number and a QR code. Each print run gets its own code, so you can see which one brings customers.</p>
+        <p className="text-sm text-slate-500">Design and print calling cards, tarps, banners, notices, signs and flyers. Add a QR code per print run to see which one brings customers.</p>
       </div>
+
+      <PrintDesignsPanel />
 
       <Card>
         <CardHeader className="pb-3">
