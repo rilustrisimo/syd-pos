@@ -6,6 +6,7 @@ import { BottomNav } from '@/components/layout/bottom-nav'
 import { OrderNotificationListener } from '@/components/notifications/order-notification-listener'
 import { PendingOrdersBanner } from '@/components/notifications/pending-orders-banner'
 import { NavTitleSync } from '@/components/nav-title-sync'
+import { ScrollTapGuard } from '@/components/layout/scroll-tap-guard'
 
 export default function DashboardLayout({
   children,
@@ -15,6 +16,7 @@ export default function DashboardLayout({
   return (
     <AuthProvider>
       <NavTitleSync />
+      <ScrollTapGuard />
       <OrderNotificationListener />
       <div className="flex h-screen flex-col overflow-hidden">
         <PendingOrdersBanner />
