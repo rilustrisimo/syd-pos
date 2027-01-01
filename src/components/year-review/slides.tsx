@@ -42,6 +42,8 @@ export interface YearData {
   year: number
   b: InsightsBundle
   expenses: { category: string; total: number }[]
+  /** Loan repayments made during the year (interest is already inside expenses). */
+  loanPaid?: { principal: number; interest: number }
   story: YearStory | null
 }
 
@@ -84,6 +86,8 @@ type Derived = ReturnType<typeof deriveYear>
 /** Stories written from the data, used until (or instead of) the AI story. */
 export function autoStory(d: YearData, x: Derived): YearStory {
   const { cur } = x
+  const principal = d.loanPaid?.principal ?? 0
+  const cashLeft = cur.netProfit - principal
   const s = (headline: string, story: string, takeaway: string, bubble: string): SlideStory => ({ headline, story, takeaway, bubble })
   const growthH = x.h1 > 0 ? ((x.h2 / x.h1 - 1) * 100) : null
   const slip = d.b.customers.slipping
@@ -101,12 +105,14 @@ export function autoStory(d: YearData, x: Derived): YearStory {
       products: s(`${x.top[0]?.name ?? 'Our top product'} is our star`, `These ten products brought the most sales this year. ${x.topProfit[0] ? `${x.topProfit[0].name} earned the most profit at ${pesoShort(x.topProfit[0].profit)}.` : ''}`, 'Never run out of the top ten.', 'Ito ang mga bida natin!'),
       customers: s(`${num(d.b.customers.count)} customers bought from us`, `New customers kept coming in every month. The donut shows how much each type of customer spends with us; champions and loyal regulars carry the store.`, 'Thank the regulars and turn new buyers into suki.', 'Welcome sa mga bagong suki!'),
       winback: s(`${slip.length} regulars are slowing down`, `These customers used to buy often but are now late or spending less. Together they bought ${pesoShort(slipValue)} this year.`, 'Call the top ones this month with a friendly offer.', 'Tawagan natin sila ulit!'),
-      channels: s('How customers pay and get their orders', `Cash still leads, with credit (utang) to watch. Deliveries reach customers farther away, and ${pct(d.b.customers.quotations.rate, 0)} of quotes turned into sales.`, 'Follow up every quote within 48 hours.', 'Hatid namin hanggang site!'),
+      channels: s('How customers pay and get their orders', `Cash still leads, with credit (utang) to watch. Deliveries reach customers farther away — the top places show where our trucks go most.`, 'Collect old balances and group deliveries by area.', 'Hatid namin hanggang site!'),
       inventory: s(`${pesoShort(d.b.overview.cash.inventoryValue)} of stock on the shelves`, [
         d.b.inventory.lostSales90 > 0 ? `We lost about ${pesoShort(d.b.inventory.lostSales90)} of sales in the last 90 days to empty shelves.` : 'Fast movers stayed in stock over the last 90 days.',
         (d.b.inventory.dead.buckets[1]?.value ?? 0) > 0 ? `${pesoShort(d.b.inventory.dead.buckets[1].value)} of stock hasn't sold in 90+ days.` : 'Almost no stock sat unsold for 90+ days.',
       ].join(' '), 'Reorder fast movers early; clear the slow stock.', 'Ayusin natin ang bodega!'),
-      cash: s(`${pesoShort(cur.netProfit)} left after all costs`, `From ${pesoShort(cur.revenue)} in sales we paid ${pesoShort(cur.cogs)} for goods and ${pesoShort(cur.expenses)} in expenses.`, 'Keep expenses in check as sales grow.', 'Bawat piso, binibilang!'),
+      cash: principal > 0
+        ? s(`${pesoShort(cashLeft)} really left after loans`, `From ${pesoShort(cur.revenue)} in sales we paid ${pesoShort(cur.cogs)} for goods and ${pesoShort(cur.expenses)} in expenses (loan interest included), leaving ${pesoShort(cur.netProfit)} net profit. After repaying ${pesoShort(principal)} of loan principal, ${pesoShort(cashLeft)} is the cash really left.`, cashLeft < 0 ? 'Loan payments are bigger than profit — grow profit or stretch the loan term.' : 'Keep expenses and loan payments below what the store earns.', 'Bawat piso, binibilang!')
+        : s(`${pesoShort(cur.netProfit)} left after all costs`, `From ${pesoShort(cur.revenue)} in sales we paid ${pesoShort(cur.cogs)} for goods and ${pesoShort(cur.expenses)} in expenses.`, 'Keep expenses in check as sales grow.', 'Bawat piso, binibilang!'),
       forecast: s(`${pesoShort(x.forecastTotal)} expected in ${d.year + 1}`, `The forecast follows this year's months and the usual construction seasons, with a range for good and slow months.`, 'Plan stock and cash for the busy season early.', 'Mas malaki pa next year!'),
     },
     wins: [
@@ -118,13 +124,12 @@ export function autoStory(d: YearData, x: Derived): YearStory {
     lessons: [
       d.b.inventory.lostSales90 > 0 ? `About ${pesoShort(d.b.inventory.lostSales90)} of sales lost to empty shelves (last 90 days)` : '',
       slip.length ? `${slip.length} regular customers slowing down` : '',
-      d.b.customers.quotations.quotes ? `Only ${pct(d.b.customers.quotations.rate, 0)} of quotes became sales` : '',
       x.worst.revenue > 0 ? `${x.worst.label} was the slowest month at ${pesoShort(x.worst.revenue)}` : '',
     ].filter(Boolean),
     plan: [
       { title: 'Never run out of fast movers', detail: 'Use the demand forecast and order list every week.' },
       { title: 'Win back slipping regulars', detail: 'Call the top slipping customers each month.' },
-      { title: 'Follow up every quote', detail: 'Call or text within 48 hours of every quotation.' },
+      { title: 'Collect unpaid balances', detail: 'Follow up old utang before giving new credit.' },
       { title: 'Grow high-margin lines', detail: 'Push the categories that keep the most profit.' },
       { title: 'Clear slow stock', detail: 'Bundle or discount items unsold for 90+ days.' },
     ],
@@ -455,10 +460,10 @@ function Winback({ d, s, n, total }: SlideArgs) {
 function Channels({ d, s, n, total }: SlideArgs) {
   const pay = d.b.sales.paymentMix.filter((p) => p.amount > 0).map((p, i) => ({ ...p, label: p.method.replace(/_/g, ' '), fill: PALETTE[i % PALETTE.length] }))
   const bands = d.b.sales.deliveries.bands
-  const qt = d.b.customers.quotations
+  const places = d.b.sales.deliveries.places.slice(0, 5)
   const ar = d.b.customers.ar.buckets
   return (
-    <Frame n={n} total={total} year={d.year} kicker="Payments, credit, delivery, quotes" icon={<Truck size={24} />} story={s.slides.channels} cast="mario" pose="present">
+    <Frame n={n} total={total} year={d.year} kicker="Payments, credit & delivery" icon={<Truck size={24} />} story={s.slides.channels} cast="mario" pose="present">
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
         <div style={{ background: '#fff', borderRadius: 16, padding: 12 }}>
           <div style={{ fontFamily: FONT, fontWeight: 800, fontSize: 14, color: NAVY }}>How customers pay</div>
@@ -489,14 +494,16 @@ function Channels({ d, s, n, total }: SlideArgs) {
           </BarChart>
         </div>
         <div style={{ background: '#fff', borderRadius: 16, padding: 12 }}>
-          <div style={{ fontFamily: FONT, fontWeight: 800, fontSize: 14, color: NAVY, marginBottom: 10 }}>Quotes → sales</div>
-          {[{ label: 'Quotes made', v: qt.quotes, w: 1, c: '#CBD5E1' }, { label: 'Became sales', v: qt.converted, w: qt.quotes ? Math.max(0.08, qt.converted / qt.quotes) : 0.08, c: '#22C55E' }].map((r) => (
-            <div key={r.label} style={{ marginBottom: 10 }}>
-              <div style={{ width: `${r.w * 100}%`, background: r.c, borderRadius: 8, height: 38, display: 'flex', alignItems: 'center', padding: '0 10px', fontFamily: FONT, fontWeight: 900, fontSize: 18, color: NAVY, minWidth: 60 }}>{num(r.v)}</div>
-              <div style={{ fontSize: 13, color: MUTED }}>{r.label}</div>
+          <div style={{ fontFamily: FONT, fontWeight: 800, fontSize: 14, color: NAVY, marginBottom: 6 }}>Top delivery places</div>
+          {places.map((pl, i) => (
+            <div key={pl.place} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', borderBottom: '1px solid #F1F5F9', fontSize: 13 }}>
+              <span style={{ width: 22, height: 22, borderRadius: 11, background: PALETTE[i], color: '#fff', fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11 }}>{i + 1}</span>
+              <span style={{ flex: 1, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{pl.place}</span>
+              <span style={{ color: MUTED }}>{pl.count} trips</span>
+              <span style={{ fontFamily: FONT, fontWeight: 800 }}>{pesoShort(pl.revenue)}</span>
             </div>
           ))}
-          <div style={{ fontSize: 14, fontWeight: 700 }}>{pct(qt.rate, 0)} of quotes · {pct(qt.amountRate, 0)} of quoted value</div>
+          {!places.length && <div style={{ fontSize: 13, color: MUTED }}>No deliveries recorded.</div>}
         </div>
       </div>
     </Frame>
@@ -543,23 +550,30 @@ function Inventory({ d, s, n, total }: SlideArgs) {
 
 function Cash({ d, x, s, n, total }: SlideArgs) {
   const c = x.cur
+  const principal = d.loanPaid?.principal ?? 0
+  const cashLeft = c.netProfit - principal
+  const net = Math.max(0, c.netProfit)
   const steps = [
-    { name: 'Sales', base: 0, val: c.revenue, fill: '#22C55E' },
-    { name: 'Cost of goods', base: Math.max(0, c.revenue - c.cogs), val: c.cogs, fill: '#F97316' },
-    { name: 'Expenses', base: Math.max(0, c.netProfit), val: c.expenses, fill: '#EF4444' },
-    { name: 'Net profit', base: 0, val: Math.max(0, c.netProfit), fill: '#0EA5E9' },
+    { name: 'Sales', base: 0, val: c.revenue, fill: '#22C55E', label: pesoShort(c.revenue) },
+    { name: 'Cost of goods', base: Math.max(0, c.revenue - c.cogs), val: c.cogs, fill: '#F97316', label: `−${pesoShort(c.cogs)}` },
+    { name: 'Expenses', base: net, val: c.expenses, fill: '#EF4444', label: `−${pesoShort(c.expenses)}` },
+    { name: 'Net profit', base: 0, val: net, fill: '#0EA5E9', label: pesoShort(c.netProfit) },
+    ...(principal > 0 ? [
+      { name: 'Loan principal', base: Math.max(0, cashLeft), val: net - Math.max(0, cashLeft), fill: '#8B5CF6', label: `−${pesoShort(principal)}` },
+      { name: 'Cash left', base: 0, val: Math.max(0, cashLeft), fill: cashLeft >= 0 ? '#15803D' : '#B91C1C', label: pesoShort(cashLeft) },
+    ] : []),
   ]
   const exp = d.expenses.slice(0, 6)
   const loans = d.b.debts.totals
   return (
     <Frame n={n} total={total} year={d.year} kicker="Where every peso went" icon={<Wallet size={24} />} story={s.slides.cash} cast="boss" pose="think" mood="thinking">
       <div style={{ display: 'flex', gap: 14 }}>
-        <BarChart width={430} height={360} data={steps} margin={{ top: 28, right: 0, left: 0, bottom: 0 }}>
-          <XAxis dataKey="name" tick={{ ...axis, fontSize: 12, fill: INK, fontWeight: 700 }} axisLine={false} tickLine={false} interval={0} />
+        <BarChart width={principal > 0 ? 480 : 430} height={360} data={steps} margin={{ top: 28, right: 0, left: 0, bottom: 0 }}>
+          <XAxis dataKey="name" tick={{ ...axis, fontSize: 11, fill: INK, fontWeight: 700 }} axisLine={false} tickLine={false} interval={0} />
           <Bar dataKey="base" stackId="w" fill="#000" fillOpacity={0} isAnimationActive={false} />
           <Bar dataKey="val" stackId="w" radius={[6, 6, 0, 0]} isAnimationActive={false}>
             {steps.map((st) => <Cell key={st.name} fill={st.fill} />)}
-            <LabelList dataKey="val" position="top" formatter={(v) => pesoShort(Number(v))} style={{ fontSize: 13, fontWeight: 800, fill: INK }} />
+            <LabelList dataKey="label" position="top" style={{ fontSize: 13, fontWeight: 800, fill: INK }} />
           </Bar>
         </BarChart>
         <div style={{ flex: 1, background: '#fff', borderRadius: 16, padding: 12 }}>
@@ -573,10 +587,13 @@ function Cash({ d, x, s, n, total }: SlideArgs) {
           {!exp.length && <div style={{ fontSize: 13, color: MUTED }}>No expenses recorded.</div>}
         </div>
       </div>
-      {loans.count > 0 && (
-        <div style={{ display: 'flex', gap: 12, marginTop: 14 }}>
-          <Tile icon={<Banknote size={16} />} label="Loans" value={String(loans.count)} note={`${pesoShort(loans.balance)} balance`} color="#8B5CF6" />
-          <Tile icon={<CalendarDays size={16} />} label="Monthly payment" value={pesoShort(loans.monthlyNow)} note="this month" color="#EC4899" />
+      {(loans.count > 0 || principal > 0) && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginTop: 14 }}>
+          <Tile icon={<Wallet size={16} />} label="Cash really left" value={pesoShort(cashLeft)} note="net profit − loan principal" color={cashLeft >= 0 ? '#15803D' : '#B91C1C'} />
+          <Tile icon={<Banknote size={16} />} label="Principal repaid" value={pesoShort(principal)} note={`interest ${pesoShort(d.loanPaid?.interest ?? 0)} is in expenses`} color="#8B5CF6" />
+          {loans.count > 0
+            ? <Tile icon={<CalendarDays size={16} />} label="Loans now" value={pesoShort(loans.balance)} note={`${loans.count} active · ${pesoShort(loans.monthlyNow)} a month`} color="#EC4899" />
+            : <Tile icon={<CalendarDays size={16} />} label="Loans now" value="None" note="all paid off" color="#EC4899" />}
         </div>
       )}
     </Frame>
@@ -705,7 +722,7 @@ export function buildSlides(d: YearData): { key: string; title: string; el: Reac
     { key: 'products', title: 'Best sellers', render: (a) => <Products {...a} /> },
     { key: 'customers', title: 'Customers', render: (a) => <Customers {...a} /> },
     { key: 'winback', title: 'Customers to call back', render: (a) => <Winback {...a} /> },
-    { key: 'channels', title: 'Payments, credit, delivery, quotes', render: (a) => <Channels {...a} /> },
+    { key: 'channels', title: 'Payments, credit & delivery', render: (a) => <Channels {...a} /> },
     { key: 'inventory', title: 'Stock & suppliers', render: (a) => <Inventory {...a} /> },
     { key: 'cash', title: 'Where every peso went', render: (a) => <Cash {...a} /> },
     { key: 'forecast', title: 'Next year forecast', render: (a) => <Forecast {...a} /> },

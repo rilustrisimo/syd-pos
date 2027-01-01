@@ -17,9 +17,9 @@ export const STORY_SLIDES = {
   products: 'top products by sales and by profit; star product',
   customers: 'customer segments, new customers per month, top customers and their share',
   winback: 'regular customers who slowed down or stopped (slipping / at risk) and their value',
-  channels: 'payment methods, credit (utang) and unpaid balances, deliveries by distance and top places, quotations',
+  channels: 'payment methods, credit (utang) and unpaid balances, deliveries by distance and top places',
   inventory: 'stock on hand, slow / dead stock, sales lost to empty shelves, suppliers',
-  cash: 'expenses by category, net profit after expenses, loans and monthly payments',
+  cash: 'sales → cost of goods → expenses → net profit → loan principal repaid → cash really left; biggest expenses; loans',
   forecast: '2027 sales forecast by month with the expected range and seasonality',
 } as const
 
@@ -87,16 +87,21 @@ Per slide:
 wins: 4–5 best results of the year. lessons: 3–4 things that went wrong or to watch.
 plan: 5 concrete moves for next year (title ≤ 6 words, detail ≤ 25 words).
 closing: one thankful, motivating line for the team.
-Do NOT mention investors, investments, investor shares or investor-funded stock.`
+Do NOT mention investors, investments, investor shares or investor-funded stock.
+Do NOT mention quotations / quotes or quote conversion (not tracked properly this year).`
 }
 
 /** The report text for the AI, without any investment lines. */
-export function yearStoryPrompt(b: InsightsBundle, year: number) {
+export function yearStoryPrompt(b: InsightsBundle, year: number, loans?: { principal: number; interest: number }) {
   const report = buildMarkdown(b, { compact: true })
-    .split('\n').filter((l) => !/invest/i.test(l)).join('\n')
+    .replace(/\s*Quotation → sale conversion:[^\n]*?quoted value\)\./g, '')
+    .split('\n').filter((l) => !/invest|quot/i.test(l)).join('\n')
   const months = b.sales.months.filter((m) => m.month.startsWith(String(year)))
   const table = months.map((m) => `${m.month}: sales ₱${Math.round(m.revenue)}, gross profit ₱${Math.round(m.grossProfit)}, net ₱${Math.round(m.netProfit)}, ${m.sales} sales, ${m.newCustomers} new customers`).join('\n')
-  return `Year: ${year} (${b.meta.from} to ${b.meta.to}).\n\nMonthly results:\n${table}\n\nInsights report:\n${report}`
+  const cash = loans && loans.principal > 0
+    ? `\n\nLoans this year: principal repaid ₱${Math.round(loans.principal)} (interest ₱${Math.round(loans.interest)} is already inside expenses). Net profit ₱${Math.round(b.overview.current.netProfit)} minus principal = cash really left ₱${Math.round(b.overview.current.netProfit - loans.principal)}. The "cash" slide must explain this cash really left.`
+    : ''
+  return `Year: ${year} (${b.meta.from} to ${b.meta.to}).\n\nMonthly results:\n${table}${cash}\n\nInsights report:\n${report}`
 }
 
 /** Expense totals by category for the year (the bundle only has totals). */
@@ -107,6 +112,12 @@ export function expenseCategories(raw: RawInsights, from: string, to: string) {
     by.set(e.category_name || 'Other', (by.get(e.category_name || 'Other') ?? 0) + Number(e.total_amount))
   }
   return [...by.entries()].map(([category, total]) => ({ category, total })).sort((a, b) => b.total - a.total)
+}
+
+/** Loan repayments made in the range, split into principal and interest. */
+export function loanPaid(raw: RawInsights, from: string, to: string) {
+  const rows = raw.debts.paid.filter((p) => p.ph_date >= from && p.ph_date <= to)
+  return { principal: rows.reduce((a, p) => a + Number(p.principal), 0), interest: rows.reduce((a, p) => a + Number(p.interest), 0) }
 }
 
 /** Drops investment figures from the bundle sent to the Year in Review page. */

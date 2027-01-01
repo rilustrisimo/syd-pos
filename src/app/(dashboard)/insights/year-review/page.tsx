@@ -17,7 +17,7 @@ import { SLIDE_H, SLIDE_W, buildSlides, type YearData } from '@/components/year-
 import type { InsightsBundle } from '@/lib/insights/bundle'
 import type { YearStory } from '@/lib/insights/year-review'
 
-interface YearResponse { year: number; bundle: InsightsBundle; expenses: YearData['expenses']; story: YearStory | null; storyAt: string | null }
+interface YearResponse { year: number; bundle: InsightsBundle; expenses: YearData['expenses']; loanPaid?: YearData['loanPaid']; story: YearStory | null; storyAt: string | null }
 
 function ScaledSlide({ children, nodeRef, width }: { children: React.ReactNode; nodeRef: (el: HTMLDivElement | null) => void; width: number }) {
   const scale = width / SLIDE_W
@@ -53,7 +53,7 @@ export default function YearReviewPage() {
     staleTime: 5 * 60_000,
   })
 
-  const slides = useMemo(() => (data ? buildSlides({ year: data.year, b: data.bundle, expenses: data.expenses, story: data.story }) : []), [data])
+  const slides = useMemo(() => (data ? buildSlides({ year: data.year, b: data.bundle, expenses: data.expenses, loanPaid: data.loanPaid, story: data.story }) : []), [data])
 
   const measure = (el: HTMLDivElement | null) => {
     if (!el) return

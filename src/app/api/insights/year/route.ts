@@ -14,7 +14,7 @@ import { getTodayPH } from '@/lib/utils/datetime'
 import { requireAdmin } from '@/lib/insights/auth'
 import { loadRawInsights } from '@/lib/insights/data'
 import { buildBundle, slimForPage } from '@/lib/insights/bundle'
-import { YEAR_STORY_SCHEMA, expenseCategories, withoutInvestments, yearStoryPrompt, yearStorySystem, type YearStory } from '@/lib/insights/year-review'
+import { YEAR_STORY_SCHEMA, expenseCategories, loanPaid, withoutInvestments, yearStoryPrompt, yearStorySystem, type YearStory } from '@/lib/insights/year-review'
 import { geminiJson, GeminiError } from '@/lib/marketing/gemini'
 
 export const maxDuration = 60
@@ -44,7 +44,7 @@ export async function GET(req: Request) {
     const bundle = withoutInvestments(buildBundle(raw))
     const cached = await latestStory(supabase, year).catch(() => null)
     return NextResponse.json({
-      year, bundle: slimForPage(bundle), expenses: expenseCategories(raw, from, to),
+      year, bundle: slimForPage(bundle), expenses: expenseCategories(raw, from, to), loanPaid: loanPaid(raw, from, to),
       story: cached?.payload ?? null, storyAt: cached?.created_at ?? null,
     })
   } catch (err: any) {
@@ -68,7 +68,7 @@ export async function POST(req: Request) {
     const story = await geminiJson<YearStory>({
       feature: 'insights-year-story',
       system: yearStorySystem(lang),
-      prompt: yearStoryPrompt(bundle, year),
+      prompt: yearStoryPrompt(bundle, year, loanPaid(raw, from, to)),
       schema: YEAR_STORY_SCHEMA,
       maxOutputTokens: 6000,
       temperature: 0.6,
