@@ -5,7 +5,8 @@
 // reorder plan, alerts, the weekly AI brief, a PDF report and an AI export.
 
 import { useEffect, useMemo, useState } from 'react'
-import { Download, FileText, Loader2, ShieldAlert, Bot } from 'lucide-react'
+import { Download, FileText, Loader2, ShieldAlert, Bot, Presentation } from 'lucide-react'
+import Link from 'next/link'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/lib/stores/auth'
 import { useInsights } from '@/hooks/useInsights'
@@ -105,6 +106,7 @@ export default function InsightsPage() {
           <p className="text-sm text-muted-foreground">How SYD is growing, what to order, who to call, and what&apos;s coming. {isFetching && !isLoading && <Loader2 className="inline h-3 w-3 animate-spin" />}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button size="sm" asChild><Link href="/insights/year-review"><Presentation className="h-4 w-4 mr-1" />Year in Review</Link></Button>
           <Button size="sm" variant="outline" onClick={downloadPdf} disabled={!b}><FileText className="h-4 w-4 mr-1" />PDF report</Button>
           <Button size="sm" variant="outline" onClick={exportForAI} disabled={exporting}>
             {exporting ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Bot className="h-4 w-4 mr-1" />}Export for AI<Download className="h-3 w-3 ml-1 opacity-60" />
