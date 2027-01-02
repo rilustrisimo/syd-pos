@@ -1,5 +1,6 @@
 'use client'
 
+import { saleHasDiscount } from '@/lib/referral-rules'
 import { use, useState, useRef, useEffect } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -647,17 +648,20 @@ function TagTransactionDialog({ referrerId, defaultRate, open, onClose }: {
                 <TableBody>
                   {transactions.map((txn: any) => {
                     const isSelected = selectedTxn?.id === txn.id
+                    const discounted = saleHasDiscount(txn)
                     return (
                       <TableRow
                         key={txn.id}
-                        className={`cursor-pointer transition-colors ${isSelected ? 'bg-primary/10 hover:bg-primary/15' : 'hover:bg-muted/50'}`}
-                        onClick={() => setSelectedTxn(isSelected ? null : txn)}
+                        title={discounted ? 'Has a discount — a sale can have a discount or a referrer, not both' : undefined}
+                        className={discounted ? 'opacity-50 cursor-not-allowed' : `cursor-pointer transition-colors ${isSelected ? 'bg-primary/10 hover:bg-primary/15' : 'hover:bg-muted/50'}`}
+                        onClick={() => { if (!discounted) setSelectedTxn(isSelected ? null : txn) }}
                       >
                         <TableCell>
                           {isSelected && <Check className="h-4 w-4 text-primary" />}
                         </TableCell>
                         <TableCell className="font-mono text-sm font-medium">
                           {txn.transaction_number}
+                          {discounted && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-amber-800">Has discount</span>}
                         </TableCell>
                         <TableCell className="text-sm text-muted-foreground">
                           {formatDate(txn.transaction_date)}

@@ -1,4 +1,5 @@
 import { createClient } from '../client'
+import { REFERRAL_DISCOUNT_MESSAGE, saleHasDiscount } from '@/lib/referral-rules'
 
 export interface Transaction {
   id: string
@@ -213,7 +214,7 @@ export async function getTransactions(filters: TransactionFilters = {}) {
       *,
       customer:customers!customer_id(id, name, phone, customer_type),
       branch:branches!branch_id(id, name),
-      lines:transaction_lines(id, product_id, quantity)
+      lines:transaction_lines(id, product_id, quantity, discount_amount)
     `, { count: 'exact' })
     .eq('is_deleted', false)  // Explicitly filter out deleted transactions
 
@@ -336,6 +337,11 @@ export async function createTransaction(
   userId: string
 ) {
   const supabase = createClient()
+
+  // Referral rule: a discounted sale can't carry a referrer (checked before the sale is saved).
+  if (input.referrer_id && saleHasDiscount({ discount_amount: input.discount_amount, discount_percentage: input.discount_percentage, lines })) {
+    throw new Error(REFERRAL_DISCOUNT_MESSAGE)
+  }
 
   // Calculate totals
   // subtotal = post-line-discount (line discounts already deducted per line)

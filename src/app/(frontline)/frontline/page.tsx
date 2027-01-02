@@ -306,6 +306,18 @@ export default function FrontlinePOSPage() {
     [allReferrers, referrerId]
   )
 
+  // Referral rule: a sale gets a discount OR a referrer, never both.
+  // Any discount (order or per item) clears the referrer tag.
+  const totalDiscountNow = getTotalDiscount()
+  const hasDiscount = totalDiscountNow > 0.004
+  useEffect(() => {
+    if (referrerId && hasDiscount) {
+      setReferrerId(null)
+      setReferrerCommissionRate('')
+      toast.info('Referrer removed — a sale with a discount can’t be tagged to a referrer.')
+    }
+  }, [referrerId, hasDiscount])
+
   // Filter customers based on search
   const filteredCustomers = useMemo(() => {
     if (!customerSearch.trim()) {
@@ -1665,7 +1677,7 @@ export default function FrontlinePOSPage() {
               <div className="flex gap-2">
                 <Popover open={isReferrerOpen} onOpenChange={setIsReferrerOpen}>
                   <PopoverTrigger asChild>
-                    <Button variant="outline" className="flex-1 justify-start">
+                    <Button variant="outline" className="flex-1 justify-start" disabled={hasDiscount}>
                       <Handshake className="mr-2 h-4 w-4 text-muted-foreground" />
                       {selectedReferrer ? (
                         <span>{selectedReferrer.name}{selectedReferrer.profession ? ` · ${selectedReferrer.profession}` : ''}</span>
@@ -1739,6 +1751,11 @@ export default function FrontlinePOSPage() {
                   </div>
                 )}
               </div>
+              {hasDiscount && (
+
+                <p className="text-xs text-amber-700">This sale has a discount, so it can’t be tagged to a referrer. Remove the discount (None) to tag one.</p>
+
+              )}
               {referrerId && (
                 <p className="text-xs text-muted-foreground">
                   Commission of <span className="font-semibold">{referrerCommissionRate}%</span> will be recorded for <span className="font-semibold">{selectedReferrer?.name}</span> on this sale.
@@ -1749,6 +1766,7 @@ export default function FrontlinePOSPage() {
             {/* Discount Section */}
             <div className="space-y-3">
               <h3 className="font-semibold text-lg">Discount</h3>
+              {referrerId && <p className="text-xs text-amber-700">Referral sale: giving a discount will remove the referrer ({selectedReferrer?.name}).</p>}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 {(['none', 'fixed', 'percentage', 'standard', 'cost'] as const).map((type) => (
                   <Button

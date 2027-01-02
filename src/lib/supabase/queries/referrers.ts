@@ -1,4 +1,5 @@
 import { createClient } from '../client'
+import { REFERRAL_DISCOUNT_MESSAGE, saleHasDiscount } from '@/lib/referral-rules'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -298,6 +299,15 @@ export async function tagTransactionReferrer(
   commissionRate: number
 ): Promise<void> {
   const supabase = createClient()
+
+  // Referral rule: discounted sales can't be tagged.
+  const { data: check, error: checkErr } = await supabase
+    .from('transactions')
+    .select('discount_amount, discount_percentage, lines:transaction_lines(discount_amount)')
+    .eq('id', transactionId)
+    .single()
+  if (checkErr) throw checkErr
+  if (saleHasDiscount(check as any)) throw new Error(REFERRAL_DISCOUNT_MESSAGE)
 
   // Update transaction
   const { error: txnErr } = await supabase
