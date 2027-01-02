@@ -10,6 +10,8 @@ import {
   useDeleteReferrer,
 } from '@/hooks/useReferrers'
 import type { Referrer } from '@/lib/supabase/queries/referrers'
+import { getReferrerCustomers, setReferrerCustomers, type LinkedCustomer } from '@/lib/supabase/queries/referrers'
+import { CustomerLinksPicker } from '@/components/referrals/customer-link-picker'
 import { toast } from 'sonner'
 import {
   Plus,
@@ -80,6 +82,7 @@ interface ReferrerFormData {
   bank_details: string
   default_commission_rate: string
   is_active: boolean
+  customers: LinkedCustomer[]
 }
 
 const initialFormData: ReferrerFormData = {
@@ -90,6 +93,7 @@ const initialFormData: ReferrerFormData = {
   bank_details: '',
   default_commission_rate: '0',
   is_active: true,
+  customers: [],
 }
 
 function formatCurrency(amount: number): string {
@@ -109,6 +113,7 @@ export default function ReferralsPage() {
   const [editingReferrer, setEditingReferrer] = useState<Referrer | null>(null)
   const [deletingReferrer, setDeletingReferrer] = useState<Referrer | null>(null)
   const [formData, setFormData] = useState<ReferrerFormData>(initialFormData)
+  const [linksLoading, setLinksLoading] = useState(false)
 
   const { data: referrersData, isLoading } = useReferrers({
     search: searchQuery || undefined,
@@ -141,7 +146,13 @@ export default function ReferralsPage() {
       bank_details: referrer.bank_details || '',
       default_commission_rate: referrer.default_commission_rate.toString(),
       is_active: referrer.is_active,
+      customers: [],
     })
+    setLinksLoading(true)
+    getReferrerCustomers(referrer.id)
+      .then((list) => setFormData((f) => ({ ...f, customers: list })))
+      .catch((e) => toast.error(e.message))
+      .finally(() => setLinksLoading(false))
     setIsDialogOpen(true)
   }
 
@@ -183,9 +194,11 @@ export default function ReferralsPage() {
 
       if (editingReferrer) {
         await updateMutation.mutateAsync({ id: editingReferrer.id, input })
+        if (!linksLoading) await setReferrerCustomers(editingReferrer.id, formData.customers.map((c) => c.id))
         toast.success('Referrer updated successfully')
       } else {
-        await createMutation.mutateAsync(input)
+        const created = await createMutation.mutateAsync(input)
+        if (formData.customers.length) await setReferrerCustomers(created.id, formData.customers.map((c) => c.id))
         toast.success('Referrer created successfully')
       }
       handleCloseDialog()
@@ -535,6 +548,11 @@ export default function ReferralsPage() {
                   placeholder="Full address"
                   rows={2}
                 />
+              </div>
+
+              <div className="space-y-2">
+                <Label>Linked customers</Label>
+                <CustomerLinksPicker value={formData.customers} onChange={(list) => setFormData({ ...formData, customers: list })} phone={formData.phone} loading={linksLoading} />
               </div>
 
               <div className="space-y-2">

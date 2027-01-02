@@ -113,11 +113,11 @@ export async function getReferrers(filters: ReferrerFilters = {}) {
   }
 }
 
-export async function getAllActiveReferrers(): Promise<Pick<Referrer, 'id' | 'name' | 'profession' | 'default_commission_rate' | 'phone'>[]> {
+export async function getAllActiveReferrers(): Promise<Pick<Referrer, 'id' | 'name' | 'profession' | 'default_commission_rate' | 'phone' | 'customer_id'>[]> {
   const supabase = createClient()
   const { data, error } = await supabase
     .from('referrers')
-    .select('id, name, profession, default_commission_rate, phone')
+    .select('id, name, profession, default_commission_rate, phone, customer_id')
     .eq('is_active', true)
     .order('name')
   if (error) throw error
@@ -303,11 +303,13 @@ export async function tagTransactionReferrer(
   // Referral rule: discounted sales can't be tagged.
   const { data: check, error: checkErr } = await supabase
     .from('transactions')
-    .select('discount_amount, discount_percentage, lines:transaction_lines(discount_amount)')
+    .select('referrer_id, discount_amount, discount_percentage, lines:transaction_lines(discount_amount)')
     .eq('id', transactionId)
     .single()
   if (checkErr) throw checkErr
   if (saleHasDiscount(check as any)) throw new Error(REFERRAL_DISCOUNT_MESSAGE)
+  const already = (check as any).referrer_id as string | null
+  if (already && already !== referrerId) throw new Error('This sale is already tagged to another referrer. A sale can only be tagged to one referrer.')
 
   // Update transaction
   const { error: txnErr } = await supabase
@@ -448,6 +450,62 @@ export async function deletePayout(payoutId: string): Promise<void> {
 }
 
 // ── CRUD ──────────────────────────────────────────────────────────────────────
+
+// ── Linked customers (referrer_customers, migration 00131) ─────────────────
+// A customer can be linked to several referrers and a referrer to many
+// customers; a sale still gets only one referrer.
+
+const LINKS_MIGRATION = 'Run migration 00131_referrer_customers.sql in the Supabase SQL editor first.'
+const linkErr = (e: { message: string }) => new Error(/referrer_customers/.test(e.message) ? LINKS_MIGRATION : e.message)
+
+export interface LinkedCustomer { id: string; name: string; phone?: string | null }
+
+export async function getReferrerCustomers(referrerId: string): Promise<LinkedCustomer[]> {
+  const supabase = createClient()
+  const { data, error } = await (supabase as any)
+    .from('referrer_customers')
+    .select('created_at, customer:customers!customer_id(id, name, phone)')
+    .eq('referrer_id', referrerId)
+    .order('created_at', { ascending: false })
+  if (error) throw linkErr(error)
+  return ((data ?? []) as { customer: LinkedCustomer | null }[]).map((r) => r.customer).filter(Boolean) as LinkedCustomer[]
+}
+
+/** Replaces the referrer's linked customers with `customerIds`. */
+export async function setReferrerCustomers(referrerId: string, customerIds: string[]) {
+  const supabase = createClient() as any
+  const { data: cur, error } = await supabase.from('referrer_customers').select('customer_id').eq('referrer_id', referrerId)
+  if (error) throw linkErr(error)
+  const have = new Set(((cur ?? []) as { customer_id: string }[]).map((r) => r.customer_id))
+  const want = new Set(customerIds)
+  const remove = [...have].filter((id) => !want.has(id))
+  const add = [...want].filter((id) => !have.has(id))
+  if (remove.length) {
+    const { error: e } = await supabase.from('referrer_customers').delete().eq('referrer_id', referrerId).in('customer_id', remove)
+    if (e) throw linkErr(e)
+  }
+  if (add.length) {
+    const { error: e } = await supabase.from('referrer_customers').insert(add.map((customer_id) => ({ referrer_id: referrerId, customer_id })))
+    if (e) throw linkErr(e)
+  }
+}
+
+/** Active referrers linked to a customer, most recently linked first. */
+export async function getReferrersForCustomer(customerId: string): Promise<Pick<Referrer, 'id' | 'name' | 'profession' | 'default_commission_rate'>[]> {
+  const supabase = createClient()
+  const { data, error } = await (supabase as any)
+    .from('referrer_customers')
+    .select('created_at, referrer:referrers!referrer_id(id, name, profession, default_commission_rate, is_active)')
+    .eq('customer_id', customerId)
+    .order('created_at', { ascending: false })
+  if (error) {
+    if (/referrer_customers/.test(error.message)) return []  // migration not run yet: no auto-tagging
+    throw error
+  }
+  return ((data ?? []) as { referrer: (Referrer & { is_active: boolean }) | null }[])
+    .map((r) => r.referrer).filter((r): r is Referrer => !!r && r.is_active)
+    .map((r) => ({ id: r.id, name: r.name, profession: r.profession, default_commission_rate: Number(r.default_commission_rate) }))
+}
 
 export async function createReferrer(input: ReferrerInput): Promise<Referrer> {
   const supabase = createClient()

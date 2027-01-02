@@ -7,6 +7,8 @@ import { usePOSProductSearch, useCreateTransaction, useTransactions, useUpdateTr
 import { getTransaction, getCustomerDeliveryPhones } from '@/lib/supabase/queries/transactions'
 import { useSearchCustomers, useAllActiveCustomers, useCreateCustomer } from '@/hooks/useCustomers'
 import { useAllActiveReferrers } from '@/hooks/useReferrers'
+import { useQuery } from '@tanstack/react-query'
+import { getReferrersForCustomer } from '@/lib/supabase/queries/referrers'
 import { useBranches } from '@/hooks/useInventory'
 import { useDiscountRules } from '@/hooks/useDiscountRules'
 import { useProductSellingUnits } from '@/hooks/useProductSellingUnits'
@@ -317,6 +319,16 @@ export default function FrontlinePOSPage() {
       toast.info('Referrer removed — a sale with a discount can’t be tagged to a referrer.')
     }
   }, [referrerId, hasDiscount])
+
+  // Referrers linked to the chosen customer (Referrals → Linked customers),
+  // shown as one-tap suggestions. Tagging stays manual: a customer may buy
+  // on their own, without any referrer.
+  const { data: linkedReferrers = [] } = useQuery({
+    queryKey: ['referrers-for-customer', customer?.id ?? null],
+    queryFn: () => getReferrersForCustomer(customer!.id),
+    enabled: !!customer?.id,
+    staleTime: 60_000,
+  })
 
   // Filter customers based on search
   const filteredCustomers = useMemo(() => {
@@ -1751,6 +1763,27 @@ export default function FrontlinePOSPage() {
                   </div>
                 )}
               </div>
+              {!hasDiscount && linkedReferrers.length > 0 && (
+
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+
+                  <span>Usual referrer{linkedReferrers.length > 1 ? 's' : ''} of this customer — tap only if they referred this sale:</span>
+
+                  {linkedReferrers.map((r) => (
+
+                    <button key={r.id} type="button" onClick={() => { setReferrerId(r.id); setReferrerCommissionRate(String(r.default_commission_rate)) }}
+
+                      className={`rounded-full border px-2 py-0.5 ${referrerId === r.id ? 'border-primary bg-primary/10 text-primary font-medium' : 'hover:bg-muted'}`}>
+
+                      {r.name}{r.profession ? ` · ${r.profession}` : ''}
+
+                    </button>
+
+                  ))}
+
+                </div>
+
+              )}
               {hasDiscount && (
 
                 <p className="text-xs text-amber-700">This sale has a discount, so it can’t be tagged to a referrer. Remove the discount (None) to tag one.</p>
